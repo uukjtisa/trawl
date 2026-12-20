@@ -14,8 +14,8 @@ package com.junkfood.seal.ui.theme
 //
 // WHY VARIABLE: the mockup uses seven body weights -- 450, 500, 550, 600, 650, 700, 800. Static
 // instances would snap each to the nearest of four and quietly flatten the design's half-steps.
-// The bundled files keep their `wght` axis (all other axes were pinned at build time, see the
-// prep script recorded in DECISIONS D-14) so those weights are exact on API 26+.
+// The bundled files keep their `wght` axis (all other axes were pinned at build time, pinned by the
+// font prep script) so those weights are exact on API 26+.
 //
 // ON API 24-25 variable axes are unsupported and both faces render at their default instance.
 // That is a deliberate, non-crashing degradation: minSdk is 24, but the design targets modern

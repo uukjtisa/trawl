@@ -118,7 +118,7 @@ fun TrawlBrandHead(showMascot: Boolean, modifier: Modifier = Modifier) {
                     fontWeight = FontWeight.W700,
                     lineHeight = 31.sp,
                     // Measured, not guessed: a band sized to a constant against ~180px of text
-                    // only ever grazes the glyphs. This is the same lesson as D-24.
+                    // only ever grazes the glyphs. The About page name sheen learned the same lesson.
                     brush =
                         glareBrush(
                             base = MaterialTheme.colorScheme.onSurface,

@@ -102,7 +102,7 @@ private const val GRADIENT_DARK_MODE = "gradient_dark_mode"
 // already using it.
 const val THEME_ID = "trawl_theme_id"
 const val SHOW_SEAL_THEME = "show_seal_theme"
-// Glass ships OFF (D-06): a decorative flourish should be opt-in, and the blur behind it
+// Glass ships OFF: a decorative flourish should be opt-in, and the blur behind it
 // only exists on API 31+.
 const val GLASS_LEVEL = "glass_level"
 // Ambient motion defaults to Subtle, not Off: the design's whole point is that it is

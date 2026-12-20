@@ -37,7 +37,7 @@ enum class TrawlTheme(val id: String, val displayName: String, val isLegacy: Boo
     SEAL_PLUS("sealplus", "Seal +", isLegacy = true);
 
     companion object {
-        /** Warm, low-blue dark is the house direction (D-05). */
+        /** Warm, low-blue dark is the house direction. */
         val Default = EMBER
 
         fun fromId(id: String?): TrawlTheme = entries.firstOrNull { it.id == id } ?: Default

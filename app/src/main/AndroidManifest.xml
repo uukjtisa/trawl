@@ -43,7 +43,7 @@
         Therefore the bubble is strictly an ENHANCEMENT. Download progress must remain
         fully visible in the DownloadService foreground notification and on the home
         screen when this permission is absent. Never make the bubble the only place
-        progress is shown. See DECISIONS.md D-08.
+        progress is shown.
     -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
@@ -131,7 +131,7 @@
             Trawl's floating download bubble. ADDED BY TRAWL, 2026-08-25.
             specialUse because it is a user-invoked overlay, not a media or data-sync service.
             It is an ENHANCEMENT: the download notification remains the guaranteed progress
-            surface, so this stopping or being denied costs the user nothing (D-08).
+            surface, so this stopping or being denied costs the user nothing.
         -->
         <service
             android:name=".ui.bubble.BubbleService"

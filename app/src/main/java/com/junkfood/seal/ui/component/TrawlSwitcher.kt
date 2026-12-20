@@ -102,7 +102,7 @@ private fun ScreenSurface(content: @Composable () -> Unit) {
 /**
  * Holds the current screen and the menu behind it.
  *
- * [open] is deliberately independent of which screen is showing (D-11). Encoding both in one
+ * [open] is deliberately independent of which screen is showing. Encoding both in one
  * value works right up until they have to vary independently -- which is exactly what
  * "keep the switcher open and preview a screen inside the card" requires.
  */

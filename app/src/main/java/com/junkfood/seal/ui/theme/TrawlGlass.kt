@@ -54,7 +54,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.dp
 
-/** Off / Subtle / Full, with the mockup's numbers attached. Default is [OFF] -- see D-06. */
+/** Off / Subtle / Full, with the mockup's numbers attached. Default is [OFF]: a decorative flourish should be opt-in. */
 enum class GlassLevel(val id: String, val tintAlpha: Float, val blurRadiusPx: Float) {
     OFF("off", 0f, 0f),
     SUBTLE("subtle", 0.055f, 12f),
@@ -138,7 +138,7 @@ fun GlassBackdrop(modifier: Modifier = Modifier, content: @Composable () -> Unit
  * With glass off this is the opaque `surfaceContainer` fill and `outline` hairline the mockup
  * specifies for the default state, so callers do not need to branch on the setting.
  *
- * Chrome only. The design never puts glass on list rows (D-05): translucency over a scrolling
+ * Chrome only. The design never puts glass on list rows: translucency over a scrolling
  * list makes text sit on moving contrast, which is where "glassmorphism" stops being a look and
  * becomes a legibility bug.
  */

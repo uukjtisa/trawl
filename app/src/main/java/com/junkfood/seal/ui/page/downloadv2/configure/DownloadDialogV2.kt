@@ -753,7 +753,7 @@ private fun ConfigurePage(
             // rung and no audio at all. A dead end reachable only by a route nobody could see.
             //
             // Two surfaces owning one piece of state, with nothing reconciling them. The same
-            // shape of fault as the SHOW_INTRO default split in D-23.
+            // shape of fault as the old SHOW_INTRO default split.
             //
             // The container question was never homeless: AudioQuickSettingsDialog already owns
             // both container and quality, and it is one tap away behind the Preset row's pencil.

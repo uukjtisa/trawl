@@ -20,7 +20,7 @@ package com.junkfood.seal.ui.bubble
 // IT DEGRADES TO NOTHING DANGEROUS. SYSTEM_ALERT_WINDOW is a special permission the user grants
 // by hand in Settings and can revoke silently at any time, and on this Huawei ROM background
 // services are killed aggressively. So the bubble is an ENHANCEMENT, never the only way to see
-// progress (D-08): the existing download notification is untouched and remains the guaranteed
+// progress: the existing download notification is untouched and remains the guaranteed
 // surface. If the permission is missing or revoked the service stops itself immediately rather
 // than throwing, and the user simply has the notification they always had.
 

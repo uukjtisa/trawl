@@ -4,8 +4,8 @@
     ic_launcher_foreground.png, which was a raster and had no monochrome counterpart.
 
     The mark is a trawl net: haul line, open mouth, tapering bag, mesh. Strokes only and purely
-    geometric so it survives being masked, shrunk and tinted — see DECISIONS.md D-07 for why the
-    fish mascot deliberately does NOT appear here.
+    geometric so it survives being masked, shrunk and tinted. The fish mascot deliberately does NOT appear here: the mark is the
+    net, and the fish is what it catches.
 
     Art is authored in a 48-unit square and placed by the <group> transform into the 72dp safe
     zone of the 108dp adaptive canvas: scale 1.375 (48 -> 66) then translate 21 on both axes,

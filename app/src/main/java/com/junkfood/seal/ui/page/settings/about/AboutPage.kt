@@ -212,7 +212,7 @@ private fun SignatureBanner() {
     val tokens = LocalTrawlTokens.current
     val scheme = MaterialTheme.colorScheme
     val motionOn = LocalMotionLevel.current.isOn
-    // Measured width of the name, so the sheen band can be sized to it (see D-24).
+    // Measured width of the name, so the sheen band can be sized to it.
     val nameWidth = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
 
     // Nine seconds between glints, which is the contract's own number. The first cut ran one

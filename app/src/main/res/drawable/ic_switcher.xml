@@ -5,7 +5,7 @@
     Transcribed from the mockup's #i-switch sprite. Two offset cards: the front one solid, the
     one behind it at half opacity.
 
-    NOT a hamburger, on purpose (D-10). The drawer does not slide a menu over the page, it pushes
+    NOT a hamburger, on purpose. The drawer does not slide a menu over the page, it pushes
     the current screen back and lets you pick another — so the control has to promise a switch
     between windows rather than a list of links. Three stacked lines promise the wrong thing.
 -->
