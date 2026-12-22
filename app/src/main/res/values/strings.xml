@@ -909,7 +909,8 @@
     <string name="reddot_title">Try RedDot</string>
     <string name="reddot_text">It catches videos Trawl can\'t. It runs in Chrome, Edge, Brave and other Chromium browsers.</string>
     <string name="reddot_action">Get RedDot</string>
-    <string name="peek_text">On a Windows PC? Peek is a light browser with RedDot and an ad blocker built in.</string>
+    <string name="peek_text">Peek is a light browser with RedDot and an ad blocker built in.</string>
+    <string name="peek_label">PC only for now</string>
     <string name="peek_action">Get Peek</string>
     <string name="direct_sites">Direct sites</string>
     <string name="direct_sites_desc">%1$d sites Trawl reads by itself, one switch each</string>
@@ -953,7 +954,7 @@
     <string name="about_source">Source</string>
     <string name="about_filet">File manager for Android</string>
     <string name="about_reddot">Media catcher for Chromium browsers</string>
-    <string name="about_peek">Light browser for Windows</string>
+    <string name="about_peek">Light browser, PC only for now</string>
     <string name="playlist_import">Download playlist</string>
     <string name="playlist_import_empty">No songs found in this playlist file</string>
     <plurals name="playlist_searched">

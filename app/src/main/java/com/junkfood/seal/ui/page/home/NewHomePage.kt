@@ -1236,6 +1236,7 @@ fun NewHomePage(
                         action = stringResource(R.string.reddot_action),
                         onAction = { uriHandler.openUri(REDDOT_URL) },
                         also = stringResource(R.string.peek_text),
+                        alsoLabel = stringResource(R.string.peek_label),
                         alsoAction = stringResource(R.string.peek_action),
                         onAlso = { uriHandler.openUri(PEEK_URL) },
                         dismiss = stringResource(R.string.dont_show_again),

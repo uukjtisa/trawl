@@ -39,6 +39,8 @@ fun SuggestionCard(
     steps: List<String> = emptyList(),
     /** A second way to the same thing, quieter than the first: one line and a link. */
     also: String? = null,
+    /** What to know before following it, such as where it runs. */
+    alsoLabel: String? = null,
     alsoAction: String = "",
     onAlso: () -> Unit = {},
 ) {
@@ -72,12 +74,26 @@ fun SuggestionCard(
             }
             also?.let {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        alsoLabel?.let { label ->
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     TextButton(onClick = onAlso) { Text(alsoAction) }
                 }
             }
