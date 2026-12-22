@@ -89,7 +89,7 @@ async def look(browser, page_url):
             found[key] = {"url": r.url, "kind": k, "at": round(time.time() - t0, 1), "referer": r.headers.get("referer") or page_url}
 
     page.on("request", note)
-    main, status = None, None
+    main, status, loud = None, None, 0
     try:
         r = await page.goto(page_url, wait_until="commit", timeout=20000)
         status = r and r.status
@@ -99,6 +99,7 @@ async def look(browser, page_url):
             try:
                 mains = [await f.evaluate("window.__trawl ? __trawl.main() : null") for f in page.frames[:12]]
                 main = max([m for m in mains if m], key=lambda m: m["area"], default=main)
+                loud = max(loud, sum([await f.evaluate("window.__trawl ? __trawl.loud() : 0") for f in page.frames[:12]]))
                 playing = sum([await f.evaluate("window.__trawl ? __trawl.playing() : 0") for f in page.frames[:12]])
                 if await page.evaluate("window.__trawl && __trawl.lost()"):
                     found.clear(); print("   lost: the page went to another video", page_url[:60], flush=True)
@@ -128,7 +129,7 @@ async def look(browser, page_url):
         if c["ok"]: good.append(c)
     took = round(time.time() - t0)
     await ctx.close()
-    return {"title": title[:70], "status": status, "main": main, "found": asked, "good": good, "embeds": embeds, "taps": taps, "took": took}
+    return {"title": title[:70], "status": status, "main": main, "found": asked, "good": good, "embeds": embeds, "loud": loud, "taps": taps, "took": took}
 
 
 async def ytdlp(url, referer=None):
@@ -156,7 +157,7 @@ async def one(browser, url, gate):
         x = await ytdlp(e, url)
         print(f"   embed {e[:80]} -> {x}")
         if x.startswith("OK"): good.append({"kind": "embed", "seconds": 0, "height": 0, "audio": True, "at": 0, "url": e, "ok": True})
-    print(f"\n## {url}\n   {a['title']!r}  http {a['status']}  {a['took']}s  {a['taps']} taps")
+    print(f"\n## {url}\n   {a['title']!r}  http {a['status']}  {a['took']}s  {a['taps']} taps  {'HEARD' if a.get('loud') else 'silent'}")
     if m: print(f"   player: {m['count']} on the page, main {m['seconds']:.0f}s {m['src'][:60]}")
     for c in good[:4]:
         print(f"   FOUND {c['kind']} {c['seconds']:.0f}s {c['height']}p audio={c['audio']} after {c['at']}s  {urlsplit(c['url']).netloc}{urlsplit(c['url']).path[-50:]}")

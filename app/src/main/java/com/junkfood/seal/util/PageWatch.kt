@@ -250,10 +250,14 @@ internal object PageWatch {
             stage = screen
             val view = WebView(screen?.context ?: App.context)
             web = view
+            val canMute = WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)
             view.settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
-                mediaPlaybackRequiresUserGesture = false
+                // The agent silences every player, but the engine should not be able to make a sound
+                // either. Older ones have no mute switch; for them only silent video may start by
+                // itself, which is what the agent makes of all of them.
+                mediaPlaybackRequiresUserGesture = !canMute
                 loadsImagesAutomatically = false
                 allowFileAccess = false
                 allowContentAccess = false
@@ -264,7 +268,7 @@ internal object PageWatch {
                 userAgentString = userAgentString.replace("; wv", "").replace(Regex("""Version/\S+ """), "")
                 agent = userAgentString
             }
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) WebViewCompat.setAudioMuted(view, true)
+            if (canMute) WebViewCompat.setAudioMuted(view, true) else TrawlLog.i("$TAG: no mute switch, silent players only")
             CookieManager.getInstance().setAcceptCookie(true)
             view.webViewClient = Client(script)
             view.webChromeClient = Quiet

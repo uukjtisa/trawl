@@ -78,6 +78,75 @@
     };
   });
 
+  // ---- silence
+
+  // Nobody asked to hear it, however it starts: by our press, by itself, or unmuted by the page.
+  // The page is told what it wants to hear about its own volume, or it would keep trying.
+  const M = HTMLMediaElement.prototype;
+  const muted = Object.getOwnPropertyDescriptor(M, 'muted');
+  const volume = Object.getOwnPropertyDescriptor(M, 'volume');
+  const said = new WeakMap();
+  const saidOf = (v) => said.get(v) || said.set(v, { muted: false, volume: 1 }).get(v);
+  const hush = (v) => {
+    if (!(v instanceof HTMLMediaElement)) return;
+    if (!muted.get.call(v)) muted.set.call(v, true);
+    if (volume.get.call(v) !== 0) volume.set.call(v, 0);
+  };
+  quietly(() => {
+    Object.defineProperty(M, 'muted', { configurable: true, enumerable: true, get() { return saidOf(this).muted; }, set(x) { saidOf(this).muted = !!x; hush(this); } });
+    Object.defineProperty(M, 'volume', { configurable: true, enumerable: true, get() { return saidOf(this).volume; }, set(x) { saidOf(this).volume = Number(x); hush(this); } });
+  });
+  const play = M.play;
+  M.play = function () {
+    hush(this);
+    return play.apply(this, arguments);
+  };
+  // A player that starts by itself is caught as it begins to load, before there is a sound.
+  for (const e of ['loadstart', 'loadedmetadata', 'canplay', 'play', 'playing', 'volumechange']) addEventListener(e, (x) => quietly(() => hush(x.target)), true);
+  quietly(() => {
+    const make = Document.prototype.createElement;
+    Document.prototype.createElement = function () {
+      const el = make.apply(this, arguments);
+      quietly(() => hush(el));
+      return el;
+    };
+  });
+  // Sound made by a script goes through one last node, which is turned off.
+  quietly(() => {
+    const B = window.BaseAudioContext?.prototype;
+    const end = B && Object.getOwnPropertyDescriptor(B, 'destination');
+    if (!end) return;
+    const off = new WeakMap();
+    Object.defineProperty(B, 'destination', {
+      configurable: true,
+      get() {
+        if (!off.has(this)) {
+          const g = this.createGain();
+          g.gain.value = 0;
+          g.connect(end.get.call(this));
+          off.set(this, g);
+        }
+        return off.get(this);
+      },
+    });
+  });
+
+  // ---- popups
+
+  // Many pages spend the first press or two on an advert's window. It gets a window that is none,
+  // and that press does not count as one of ours.
+  let popups = 0;
+  quietly(() => {
+    window.open = () => {
+      popups++;
+      return { closed: false, close() {}, focus() {}, blur() {}, postMessage() {}, opener: null, location: { href: 'about:blank', replace() {}, assign() {} }, document: { write() {}, close() {}, open() {} } };
+    };
+    addEventListener('click', (e) => {
+      const a = e.target.closest?.('a[target=_blank]');
+      if (a && a.origin !== location.origin) popups++, e.preventDefault();
+    }, true);
+  });
+
   // ---- players
 
   const closed = [];
@@ -102,15 +171,17 @@
     const r = v.getBoundingClientRect();
     return r.width * r.height * (r.top < innerHeight * 1.5 ? 1 : 0.1) + 1;
   };
-  const mainOne = () => media().sort((a, b) => score(b) - score(a))[0];
-
-  // Nobody asked to hear it.
-  const play = HTMLMediaElement.prototype.play;
-  HTMLMediaElement.prototype.play = function () {
-    this.muted = true;
-    return play.apply(this, arguments);
+  // A clip that decorates an intro or a menu is not what the page is for, playing or not.
+  const decor = (v) => {
+    if (v.closest('[class*=splash i],[class*=intro i],[class*=loader i],[class*=preload i],[class*=background i]')) return true;
+    return v.loop && !v.controls && v.getBoundingClientRect().width < innerWidth * 0.6;
   };
-  const playing = () => media().filter((v) => !v.paused && v.currentTime > 0).length;
+  const mainOne = () => media().filter((v) => !decor(v)).sort((a, b) => score(b) - score(a))[0];
+
+  const playing = () => {
+    const v = mainOne();
+    return v && !v.paused && v.currentTime > 0 ? 1 : 0;
+  };
   // A frame marked lazy waits for a scroll that may never come.
   const wake = () => {
     for (const f of all('iframe[loading=lazy]')) f.loading = 'eager';
@@ -119,7 +190,7 @@
     quietly(wake);
     const v = mainOne();
     if (!v || !v.paused || v.ended) return;
-    v.muted = true;
+    hush(v);
     if (v.preload === 'none') v.preload = 'auto';
     v.play().catch(() => {});
   };
@@ -129,6 +200,9 @@
   const PLAY = /\bplay\b|play[-_ ]?(button|btn|icon|overlay|video)|(button|btn|icon|video|big)[-_ ]?play|watch (now|video)/i;
   const NOT = /playlist|playback|player-?settings|display|google-?play|app-?store|autoplay|replay|playing|share|download|subscribe|sign|log-?in/i;
   // Ways out only. Agreeing to anything is the visitor's to do, not ours.
+  const ON = /^(continue( to (site|video|page))?|skip( intro| ad)?|start|proceed|tap to (play|continue|start)|click (here )?to (play|continue|start|watch)|watch( now| video)?|go to video|show( the)? video|load video|get link)\W*$/i;
+  // An age or a promise is the visitor's own to give.
+  const PROMISE = /\b18\b|\badult|years|\bage\b|agree|accept|consent|allow|terms/i;
   const OUT = /^(×|✕|✖|x|close|dismiss|no,? thanks|not now|maybe later|skip( ad)?|reject( all)?|decline( all)?|refuse|deny|only necessary|necessary only|continue without accepting|use necessary cookies only)$/i;
   const tried = new WeakMap();
   const words = (e) => [e.getAttribute?.('aria-label'), e.title, e.id, typeof e.className === 'string' ? e.className : e.className?.baseVal, e.dataset?.testid, e.children.length < 4 ? (e.textContent || '').slice(0, 40) : ''].filter(Boolean).join(' ');
@@ -162,8 +236,8 @@
       if ((tried.get(e) || 0) > 1 || !shown(e) || leaves(e)) return;
       const r = e.getBoundingClientRect();
       if (r.top > innerHeight * 3) return;
-      // With a player on the page, only what lies on it can start it.
-      if (m && !onMain(r)) return;
+      // With a player on the page, only what lies on it can start it, or what covers the page.
+      if (m && !onMain(r) && !e.closest('[role=dialog],[class*=modal i],[class*=overlay i],[class*=intro i],[class*=gate i],[class*=splash i]')) return;
       if (!m && listed(e)) return;
       out.push({ e, rank: rank + (tried.get(e) || 0) * 3, size: r.width * r.height, top: r.top });
     };
@@ -172,6 +246,10 @@
       if (PLAY.test(says) && !NOT.test(says)) add(e, 0);
     }
     if (mainOne()) add(mainOne(), 1);
+    for (const e of all('button,[role=button],a,input[type=button],input[type=submit],[onclick]')) {
+      const label = (e.getAttribute('aria-label') || e.value || e.textContent || '').trim();
+      if (label.length < 40 && ON.test(label) && !PROMISE.test(label)) add(e, 1);
+    }
     // A picture standing in for a player that is only made when it is pressed.
     for (const e of all('[class*=video i],[class*=player i],[class*=poster i],[data-video-id],[data-video]')) {
       const r = e.getBoundingClientRect();
@@ -216,9 +294,9 @@
     home ||= location.pathname;
     // A press opened another video in the same page. Nothing seen from here on is what was asked for.
     if (moves && location.pathname !== home) lost = true;
-    if (lost || playing() || moves > 9) return;
+    if (lost || playing() || moves > 14) return;
     // Pressed and still loading. The same button pauses it again, so leave it a while.
-    if (media().some((v) => !v.paused)) {
+    if (mainOne() && !mainOne().paused) {
       loadingSince ||= Date.now();
       if (Date.now() - loadingSince < 7000) return;
     }
@@ -231,7 +309,13 @@
       return;
     }
     moves++;
+    const before = popups;
     tried.set(t.e, (tried.get(t.e) || 0) + 1);
+    setTimeout(() => {
+      if (popups === before || popups > 12) return;
+      tried.set(t.e, Math.max(0, (tried.get(t.e) || 1) - 1));
+      moves--;
+    }, 600);
     const r = t.e.getBoundingClientRect();
     if (r.top < 0 || r.bottom > innerHeight) t.e.scrollIntoView({ block: 'center' });
     click(t.e);
@@ -268,7 +352,9 @@
       return { title: meta('og:title') || document.title, image: meta('og:image'), site: meta('og:site_name') };
     },
     lost: () => lost,
-    state: () => ({ moves, lost, media: media().length, frames: all('iframe').length, next: targets().slice(0, 3).map((t) => words(t.e).slice(0, 50)) }),
+    // For tests: whether anything on this page could be heard.
+    loud: () => media().filter((v) => !muted.get.call(v) || volume.get.call(v) > 0).length,
+    state: () => ({ moves, lost, popups, media: media().length, frames: all('iframe').length, next: targets().slice(0, 3).map((t) => words(t.e).slice(0, 50)) }),
   };
   const tell = () => {
     // trawlPage: the app's ear, in every frame. Not there on a PC.
