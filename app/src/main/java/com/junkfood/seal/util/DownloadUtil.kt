@@ -1628,7 +1628,7 @@ object DownloadUtil {
                     // Same problem one field over: %(id)s comes from yt-dlp's metadata, so for a
                     // resolved direct file it expands to the CDN URL's query string -- which is
                     // how a filename became too long for the filesystem to accept.
-                    (tok?.id ?: tweet?.let { TwitterCdn.statusId(url) })?.let { realId ->
+                    (tok?.id ?: tweet?.let { TwitterCdn.statusId(url) } ?: page?.id)?.let { realId ->
                         addCommands(listOf("--replace-in-metadata", "id", ".+", realId))
                     }
                     if (Build.VERSION.SDK_INT > 23 && !sdcard) {

@@ -109,7 +109,8 @@
             android:excludeFromRecents="true"
             android:exported="true"
             android:label="@string/title_activity_share"
-            android:launchMode="singleInstance"
+            android:documentLaunchMode="always"
+            android:taskAffinity=""
             android:theme="@style/Theme.Trawl.Dialog">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

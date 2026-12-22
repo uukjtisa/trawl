@@ -43,7 +43,7 @@ object RedditCdn {
             postId(url)
                 ?: PageHttp.finalUrl(url)?.let(::postId)
                 // Reddit refuses to follow its own share link for us; the mirror does it.
-                ?: PageHttp.text(onMirror(url), BOT)?.let { metaContent(it, "og:url") }?.let(::postId)
+                ?: PageHttp.text(onMirror(url), PREVIEW)?.let { metaContent(it, "og:url") }?.let(::postId)
                 ?: return null
         val post = signedIn(id) ?: mirrored(id)
         if (post == null) TrawlLog.i("$TAG: $id not readable from Reddit or the mirror")
@@ -55,9 +55,6 @@ object RedditCdn {
 
     private fun onMirror(url: String): String =
         "https://vxreddit.com/" + url.substringAfter("://").substringAfter('/').substringBefore('?')
-
-    private val BOT =
-        mapOf("User-Agent" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)")
 
     private fun signedIn(id: String): Post? {
         if (UserCookies.headerFor("https://www.reddit.com/").isBlank()) return null
@@ -100,7 +97,7 @@ object RedditCdn {
     }
 
     private fun mirrored(id: String): Post? =
-        PageHttp.text("https://vxreddit.com/comments/$id", BOT)?.let { parseMirror(it, id) }
+        PageHttp.text("https://vxreddit.com/comments/$id", PREVIEW)?.let { parseMirror(it, id) }
 
     internal fun parseMirror(html: String, id: String): Post? {
         val video =

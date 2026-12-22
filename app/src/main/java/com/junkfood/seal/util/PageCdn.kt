@@ -116,6 +116,13 @@ internal val NAVIGATION =
         "Upgrade-Insecure-Requests" to "1",
     )
 
+/**
+ * A chat app fetching a link preview. Some sites refuse a client that claims to be a browser and
+ * does not connect like one, and serve previews to anybody.
+ */
+internal val PREVIEW =
+    mapOf("User-Agent" to "Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)")
+
 internal object PageHttp {
     /** Why the last request on this thread failed, for the trace. */
     val lastFailure = ThreadLocal<String?>()

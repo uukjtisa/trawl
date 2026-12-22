@@ -37,6 +37,14 @@ class LocalWorkTest {
     }
 
     @Test
+    fun `a long error keeps its last line`() {
+        val text = "start" + "x".repeat(20_000) + "ERROR: File name too long"
+        val kept = Task.shorten(text)
+        assertEquals(true, kept.startsWith("start") && kept.endsWith("ERROR: File name too long"))
+        assertEquals(true, kept.length < 4_100)
+    }
+
+    @Test
     fun `the flac picture block has the layout players expect`() {
         val block = java.nio.ByteBuffer.wrap(flacPicture(byteArrayOf(1, 2, 3)))
         assertEquals(3, block.int)

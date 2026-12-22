@@ -173,18 +173,20 @@ fun SealDialogButtonVariant(
     modifier: Modifier = Modifier,
     shape: Shape = MiddleButtonShape,
     text: String,
+    containerColor: Color = FixedAccentColors.secondaryFixed,
+    contentColor: Color = FixedAccentColors.onSecondaryFixed,
     onClick: () -> Unit,
 ) {
     Box() {
         Surface(
             modifier = modifier.clickable(onClick = onClick).fillMaxWidth().height(48.dp),
-            color = FixedAccentColors.secondaryFixed,
+            color = containerColor,
             shape = shape,
         ) {}
         Text(
             text = text,
             style = MaterialTheme.typography.labelLarge,
-            color = FixedAccentColors.onSecondaryFixed,
+            color = contentColor,
             modifier = Modifier.align(Alignment.Center),
         )
     }

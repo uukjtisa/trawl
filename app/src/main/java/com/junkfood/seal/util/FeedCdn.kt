@@ -236,7 +236,8 @@ object SnapchatCdn {
 
     fun resolve(url: String): PageMedia? {
         if (!SNAPCHAT_CDN_FIRST.getBoolean()) return null
-        val html = PageHttp.text(url, NAVIGATION) ?: return null
+        // Measured on the phone 2026-12-22: 403 as a browser, 200 as a link preview.
+        val html = PageHttp.text(url, PREVIEW) ?: return null
         val id = SPOT.find(url)?.groupValues?.get(1) ?: metaContent(html, "og:url")?.let { SPOT.find(it) }?.groupValues?.get(1)
         return parse(html, id ?: return null) { PageHttp.size(it, PLAIN) }
     }
@@ -248,7 +249,7 @@ object SnapchatCdn {
         return PageMedia(
             // The id is long enough to break a file name; its start is already unique.
             id = id.take(24),
-            title = titleFrom(metaContent(html, "og:description"), "Spotlight by $name"),
+            title = titleFrom(metaContent(html, "og:description")?.takeUnless { "brought to you by" in it }, "Spotlight by $name"),
             uploader = name,
             thumbnail = still,
             headers = PLAIN,

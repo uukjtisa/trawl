@@ -100,6 +100,8 @@ private fun AlreadyDownloadedDialog(
             SealDialogButtonVariant(
                 text = stringResource(R.string.download_again),
                 shape = TopButtonShape,
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
                 // Not onDone: the queue takes the link first, and that closes everything itself.
                 onClick = { onActionPost(state.again.copy(confirmed = true)) },
             )
@@ -107,6 +109,8 @@ private fun AlreadyDownloadedDialog(
                 SealDialogButtonVariant(
                     text = stringResource(R.string.open_saved),
                     shape = MiddleButtonShape,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
                     onClick = {
                         FileUtil.openFile(first.videoPath) { context.makeToast(R.string.file_unavailable) }
                         dismiss()
@@ -116,6 +120,8 @@ private fun AlreadyDownloadedDialog(
             SealDialogButtonVariant(
                 text = stringResource(R.string.cancel),
                 shape = BottomButtonShape,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 onClick = dismiss,
             )
         },

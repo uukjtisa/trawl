@@ -109,7 +109,9 @@ object FileUtil {
                 .setClassName(pkg, "dev.niccc2007.filet.MainActivity")
                 .putExtra("filet.target", "local://$absolute")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                .takeIf { it.resolveActivity(context.packageManager) != null }
+                // Not Intent.resolveActivity(): for a named class that returns the name without
+                // looking, so an app that is not installed passes and nothing opens.
+                .takeIf { context.packageManager.resolveActivity(it, 0) != null }
         }
     }
 

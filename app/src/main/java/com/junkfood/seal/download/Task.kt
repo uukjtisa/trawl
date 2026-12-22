@@ -152,7 +152,7 @@ data class Task(
             constructor(
                 throwable: Throwable,
                 action: RestartableAction,
-            ) : this(action, throwable.message.orEmpty().take(MAX_ERROR_CHARS), throwable)
+            ) : this(action, Task.shorten(throwable.message.orEmpty()), throwable)
 
             val throwable: Throwable
                 get() = cause ?: Throwable(message)
@@ -226,5 +226,10 @@ data class Task(
         private const val PROGRESS_INDETERMINATE = -1f
         // The task list backup is one MMKV value; a yt-dlp stderr dump can run to pages.
         private const val MAX_ERROR_CHARS = 4_000
+
+        /** Keeps both ends: with verbose output on, the reason is the very last line. */
+        internal fun shorten(message: String): String =
+            if (message.length <= MAX_ERROR_CHARS) message
+            else message.take(MAX_ERROR_CHARS / 4) + "\n...\n" + message.takeLast(MAX_ERROR_CHARS * 3 / 4)
     }
 }

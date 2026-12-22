@@ -345,6 +345,14 @@ fun WebViewPage(cookiesViewModel: CookiesViewModel, onDismissRequest: () -> Unit
                 factory = { context ->
                     WebView(context).apply {
                         mainWebView = this
+                        // Without this the view is "wrap content", and a page that sizes itself to
+                        // 100% of the height gets zero: Facebook's login form was all there and
+                        // drawn 0 px tall, a blank white page.
+                        layoutParams =
+                            android.view.ViewGroup.LayoutParams(
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                            )
                         setBackgroundColor(AndroidColor.TRANSPARENT)
 
                         settings.run {
