@@ -220,6 +220,9 @@ failing vaguely.
 Grab an APK from **[Releases](https://github.com/uukjtisa/trawl/releases)**. Android 7.0 or newer,
 and you will need to allow installing from unknown sources.
 
+**Coming from 0.1.x?** 0.2.0 has a new signing key, so Android will not install it over the old one.
+Uninstall the old Trawl first. This happens once, and your downloaded files stay.
+
 | File | For |
 |---|---|
 | `Trawl-*-universal.apk` | Anything. Pick this if you are not sure. |
