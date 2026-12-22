@@ -37,7 +37,7 @@ answer, not features to expect.
 
 | Platform | Route | Variants it actually yields |
 |---|---|---|
-| **X / Twitter** | The guest API, then FixTweet for restricted posts | The full MP4 ladder X publishes, with real bitrates and sizes. No watermark |
+| **X / Twitter** | The guest API, then FixTweet and vxTwitter for restricted posts | The full MP4 ladder X publishes, with real bitrates and sizes. No watermark |
 | **TikTok** | `m.tiktok.com/v/<id>.html`, rehydration JSON, session cookies replayed | Two renders: `playAddr` (clean) and `downloadAddr` (watermarked). Measured on a real post: 1.76 MB at 576 kbps clean, 3.08 MB at 936 kbps watermarked, both 576x768 |
 
 Shipped since: Facebook, Newgrounds, Instagram, Threads, Reddit, Pinterest, Bluesky, Tumblr, Snapchat

@@ -70,6 +70,10 @@ For those, Trawl falls back to the public [FixTweet](https://github.com/FixTweet
 resolver, which does answer for them and returns the same `video.twimg.com` renditions plus a
 variant ladder.
 
+When FixTweet has nothing either, a second mirror is asked, vxTwitter (`XMirror.kt`). Restricted posts
+hang on the mirrors alone, and on 2026-12-22 FixTweet answered `404` for one vxTwitter still had. It
+names a single rendition instead of the ladder, so it goes last.
+
 **Order matters, and so does the privacy cost.** Tier 1 is a direct request to X and involves
 nobody else, so it stays first. The mirror is consulted only after X itself has refused — and even
 then only the *lookup* crosses it. The video bytes still come straight from `video.twimg.com`.

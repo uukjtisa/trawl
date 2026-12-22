@@ -487,7 +487,8 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     /** The site said why, and asking again will not change it: deleted, private, signed-in only. */
     private fun isFinalAnswer(message: String?): Boolean {
         val reason = shortReason(message.orEmpty()) ?: return false
-        return " answered " !in reason && !reason.startsWith(PageHttp.UNREACHED)
+        // "Signed in" is X's answer, but a mirror may still have the post on the next try.
+        return " answered " !in reason && "signed in" !in reason && !reason.startsWith(PageHttp.UNREACHED)
     }
 
     private fun isNetworkError(throwable: Throwable): Boolean {

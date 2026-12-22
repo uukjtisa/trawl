@@ -292,7 +292,7 @@ full.
 | **[Seal](https://github.com/JunkFood02/Seal)** by JunkFood02 | The original app: its architecture, Compose UI and yt-dlp integration are what this is built on |
 | **[Seal Plus](https://github.com/MaheshTechnicals/Sealplus)** by MaheshTechnicals | Carried the project forward when the original went quiet |
 | **[FFmpeg](https://ffmpeg.org/)** | Media post-processing |
-| **[FixTweet](https://github.com/FixTweet/FixTweet)** | The public mirror Trawl falls back to for restricted X posts |
+| **[FixTweet](https://github.com/FixTweet/FixTweet)**, **[vxTwitter](https://github.com/dylanpdx/BetterTwitFix)** | The public mirrors Trawl falls back to for restricted X posts |
 | **[vxReddit](https://github.com/dylanpdx/vxReddit)**, **[TikWM](https://www.tikwm.com/)** | The same, for Reddit and TikTok |
 
 Trawl is not an official build of Seal or Seal Plus, and is not affiliated with either project. It

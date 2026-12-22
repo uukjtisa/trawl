@@ -183,13 +183,14 @@ object TwitterCdn {
     }
 
     /**
-     * Tier 1 then tier 2. See the file header for why the order is not negotiable.
+     * X, then the two mirrors. See the file header for why X goes first.
      */
     private fun fetch(id: String): TweetMedia? =
-        fetchViaSyndication(id) ?: fetchViaMirror(id)
+        XGuest.tweet(id)?.let { read(it, id) }
+            ?: fetchViaMirror(id)
+            ?: XMirror.tweet(id)?.let { read(it, id) }
 
-    private fun fetchViaSyndication(id: String): TweetMedia? {
-        val root = XGuest.tweet(id) ?: return null
+    private fun read(root: JsonObject, id: String): TweetMedia? {
 
         // Age-restricted and sensitive posts answer with a tombstone and no media. That is a real
         // limitation of an unauthenticated endpoint, not a parse failure, and it should read as
@@ -334,8 +335,8 @@ object TwitterCdn {
     /**
      * Every picture and clip of a post, in its order, for the picker.
      *
-     * X's own endpoint first, then the mirror for the posts X refuses to a signed-out client, the
-     * same two tiers as [resolve].
+     * X's own endpoint first, then the mirrors for the posts X refuses to a signed-out client, the
+     * same tiers as [resolve].
      */
     fun post(url: String): PageMedia? {
         val id = statusId(url) ?: return null
@@ -345,6 +346,7 @@ object TwitterCdn {
                     mapOf("User-Agent" to BROWSER_UA, "Accept" to "application/json"),
                 )
                 ?.let { parseMirrorPost(it, id) }
+            ?: XMirror.tweet(id)?.let { parsePost(it, id) }
     }
 
     internal fun parsePost(root: JsonObject, id: String): PageMedia? {

@@ -237,6 +237,25 @@ class SiteResolversTest {
     }
 
     @Test
+    fun `a restricted x post says so, and the second mirror is read like x itself`() {
+        assertNull(XGuest.parse("""{"data":{"tweetResult":{"result":{"__typename":"TweetTombstone"}}}}"""))
+        assertTrue("signed in" in PageHttp.lastFailure.get()!!)
+        val post =
+            TwitterCdn.parsePost(
+                XMirror.parse(
+                    """{"text":"Hi","user_name":"Me","user_screen_name":"me","media_extended":[
+                    {"type":"image","url":"https://pbs/a.jpg"},
+                    {"type":"video","url":"https://v/720x1280/a.mp4","thumbnail_url":"https://pbs/t.jpg","size":{"width":720,"height":1280}}]}"""
+                )!!,
+                "1",
+            )!!
+        assertEquals(listOf(false, true), post.items.map { it.isVideo })
+        assertEquals("https://v/720x1280/a.mp4", post.items[1].url)
+        assertEquals("me - Hi", post.title)
+        assertNull(XMirror.parse("""{"media_extended":[]}"""))
+    }
+
+    @Test
     fun `cookies go only to their own site, and not after they expire`() {
         val jar =
             sequenceOf(

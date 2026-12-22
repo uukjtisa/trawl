@@ -168,6 +168,7 @@ import com.junkfood.seal.util.toFileSizeText
 import com.junkfood.seal.util.getErrorReport
 import com.junkfood.seal.util.makeToast
 import com.junkfood.seal.util.matchUrlFromClipboard
+import com.junkfood.seal.ui.component.OpenLinkMenuItem
 import com.junkfood.seal.ui.component.SuggestionCard
 import com.junkfood.seal.util.HIDE_REDDOT_CARD
 import com.junkfood.seal.util.HIDE_KEEP_ALIVE_CARD
@@ -1664,6 +1665,7 @@ fun RecentDownloadCard(
                             )
                         }
                     )
+                    OpenLinkMenuItem(downloadInfo.videoUrl) { showMenu = false }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.hide)) },
                         onClick = {
@@ -2100,6 +2102,7 @@ fun ActiveDownloadCard(
                                 )
                             }
                         )
+                        OpenLinkMenuItem(task.url) { showMenu = false }
                         
                         // Copy the report straight out of the menu. Reporting a failure
                         // should not require opening a sheet first and hunting for a button.

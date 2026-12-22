@@ -107,6 +107,9 @@ def tier1(sid):
     if result.get("__typename") == "TweetUnavailable":
         print("          unavailable signed out: %s" % result.get("reason"))
         return None
+    if result.get("__typename") == "TweetTombstone":
+        print("          only shown to people signed in")
+        return None
     post = result.get("tweet") or result
     legacy = post.get("legacy") or {}
     out = []
@@ -156,6 +159,20 @@ def tier2(sid):
     }
 
 
+def tier3(sid):
+    """Kotlin: XMirror. The second mirror, for what FixTweet does not have. One rendition only."""
+    code, body = get("https://api.vxtwitter.com/i/status/%s" % sid,
+                     {"User-Agent": "Trawl (+https://github.com/uukjtisa/trawl)"})
+    print("  tier 3  second mirror    HTTP %s" % code)
+    try:
+        post = json.loads(body)
+    except ValueError:
+        return None
+    out = [(m["url"], m["size"]["width"] * m["size"]["height"])
+           for m in post.get("media_extended") or [] if m.get("type") != "image"]
+    return {"who": post.get("user_screen_name"), "variants": out, "via": "the second mirror"} if out else None
+
+
 def main():
     if len(sys.argv) < 2:
         print(__doc__)
@@ -166,7 +183,7 @@ def main():
         return 1
 
     print("status %s" % sid)
-    result = tier1(sid) or tier2(sid)
+    result = tier1(sid) or tier2(sid) or tier3(sid)
     if not result:
         print("\nUNRESOLVED -- the app would hand this to yt-dlp.")
         return 1

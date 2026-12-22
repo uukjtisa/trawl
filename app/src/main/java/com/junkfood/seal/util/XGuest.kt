@@ -86,13 +86,17 @@ internal object XGuest {
             PageHttp.lastFailure.set("X says this post is deleted or not public")
             return null
         }
-        if (result["__typename"].text == "TweetUnavailable" || result["tombstone"] != null) {
+        val kind = result["__typename"].text
+        if (kind == "TweetUnavailable" || kind == "TweetTombstone" || result["tombstone"] != null) {
             PageHttp.lastFailure.set(
                 when (val reason = result["reason"].text) {
                     "NsfwLoggedOut",
                     "NsfwViewerHasNoStatedAge" -> "X only shows this post to people signed in (age-restricted)"
                     "Protected" -> "this account is private"
-                    else -> result["tombstone"]["text"]["text"].text ?: reason ?: "X does not show this post"
+                    else ->
+                        result["tombstone"]["text"]["text"].text
+                            ?: reason
+                            ?: "X only shows this post to people signed in"
                 }
             )
             return null

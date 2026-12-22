@@ -10,6 +10,14 @@ package com.junkfood.seal.ui.page.links
 // what you send someone, and what still means something after the file is deleted to save space.
 // So this screen keeps the link and reports the file's status against it.
 
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import com.junkfood.seal.ui.component.OpenLinkMenuItem
+import com.junkfood.seal.util.makeToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -485,9 +493,46 @@ private fun LinkRow(entry: LinkEntry, onRedownload: () -> Unit) {
                 modifier = Modifier.size(19.dp),
             )
         }
+        LinkMenu(entry.info.videoUrl)
     }
 }
 
+
+/** The row's three dots: where the link leads, and the link itself. */
+@Composable
+private fun LinkMenu(url: String) {
+    var open by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    Box {
+        IconButton(onClick = { open = true }, modifier = Modifier.size(28.dp)) {
+            Icon(
+                imageVector = Icons.Outlined.MoreVert,
+                contentDescription = stringResource(R.string.show_more_actions),
+                tint = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            OpenLinkMenuItem(url) { open = false }
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.copy_link)) },
+                onClick = {
+                    clipboard.setText(AnnotatedString(url))
+                    context.makeToast(R.string.link_copied)
+                    open = false
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Link,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.tertiary,
+                    )
+                },
+            )
+        }
+    }
+}
 
 @Composable
 private fun StatusPill(status: LinkStatus, ok: Color, warn: Color) {

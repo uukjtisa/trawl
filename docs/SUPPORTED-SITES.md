@@ -26,7 +26,7 @@ load-bearing; they are not decoration.
 | Site | What you get | What makes it work |
 |---|---|---|
 | **TikTok** | Clean and watermarked video, slideshows with their song | The mobile page, replaying the session cookies its CDN requires, then the TikWM mirror |
-| **X / Twitter** | Every MP4 size with real bitrates, photos | The site's own guest API, then the FixTweet mirror for restricted posts |
+| **X / Twitter** | Every MP4 size with real bitrates, photos | The site's own guest API, then the FixTweet and vxTwitter mirrors for restricted posts |
 | **Instagram**, **Threads** | Reels, videos, carousels | The public post page, asked for the way a browser navigates to it |
 | **Facebook** | HD and SD | A desktop user agent **and** `Accept: text/html`. A mobile one gets a flat `400` |
 | **Reddit** | Video with sound; galleries with your login | Reddit refuses signed-out apps, so the vxReddit mirror finds the post and `v.redd.it` serves it |
