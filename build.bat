@@ -12,24 +12,44 @@ set "ADB=D:\Android-SDK\platform-tools\adb.exe"
 if not exist "%ADB%" set "ADB=adb"
 set "JBR=D:/Program Files/Android-Studio/jbr"
 rem One JVM with a capped heap: this PC runs out of memory with a second Kotlin daemon.
-set GR=call gradlew.bat "-Dorg.gradle.java.home=%JBR%" "-Dorg.gradle.jvmargs=-Xmx1800m -XX:MaxMetaspaceSize=1400m -XX:+UseSerialGC -Dfile.encoding=UTF-8" -Dorg.gradle.daemon.idletimeout=300000 -Pkotlin.compiler.execution.strategy=in-process --console=plain
-if "%~1"=="go" (call :test && call :apk && call :install) & exit /b
-if "%~1"=="fast" (call :apk && call :install) & exit /b
-if "%~1"=="test" call :test & exit /b
-if "%~1"=="apk" call :apk & exit /b
-if "%~1"=="install" call :install & exit /b
+rem The full path to gradlew.bat, because some shells do not look in the current folder.
+rem noSplits builds the one APK this phone needs instead of five.
+set GR=call "%~dp0gradlew.bat" "-Dorg.gradle.java.home=%JBR%" "-Dorg.gradle.jvmargs=-Xmx1800m -XX:MaxMetaspaceSize=1400m -XX:+UseSerialGC -Dfile.encoding=UTF-8" -Dorg.gradle.daemon.idletimeout=300000 -Pkotlin.compiler.execution.strategy=in-process -PnoSplits --console=plain
+
+rem Each step's own exit code is passed on. A failed build must never look like a finished one.
+if "%~1"=="test" goto :test
+if "%~1"=="apk" goto :apk
+if "%~1"=="install" goto :install
+if "%~1"=="fast" goto :fast
+if "%~1"=="go" goto :go
 echo usage: build.bat test ^| apk ^| install ^| go ^| fast
 exit /b 2
+
+:go
+call "%~f0" test
+if errorlevel 1 goto :failed
+:fast
+call "%~f0" apk
+if errorlevel 1 goto :failed
+call "%~f0" install
+if errorlevel 1 goto :failed
+exit /b 0
+
+:failed
+echo FAILED
+exit /b 1
 
 :test
 node tools\check-standard.mjs --selftest || exit /b 1
 node tools\check-standard.mjs || exit /b 1
-%GR% :app:testGenericDebugUnitTest
-exit /b %errorlevel%
+%GR% :app:testGenericDebugUnitTest || exit /b 1
+exit /b 0
 
 :apk
-%GR% :app:assembleGenericDebug
-exit /b %errorlevel%
+rem The old APK goes first, so a failed build cannot leave it to be installed.
+del /q "app\build\outputs\apk\generic\debug\*.apk" 2>nul
+%GR% :app:assembleGenericDebug || exit /b 1
+exit /b 0
 
 :install
 set "APK="
