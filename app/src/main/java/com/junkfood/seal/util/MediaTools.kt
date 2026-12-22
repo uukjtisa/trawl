@@ -40,7 +40,14 @@ object PostSaver {
         val root = File(if (privateDirectory) App.privateDownloadDir else App.videoDownloadDir)
         val name = "${post.title} [${post.postId}]"
         val single = post.items.size == 1 && post.music == null && !post.slideshow
-        val folder = if (single) root else File(root, name)
+        val folder =
+            when {
+                single -> root
+                // The parts of a video are thrown away afterwards. In the post's own folder that
+                // took the pictures somebody had saved from it before along with them.
+                post.slideshow -> File(App.context.cacheDir, "post-${post.postId}")
+                else -> File(root, name)
+            }
         folder.mkdirs()
         if (!folder.isDirectory) throw IOException("Could not create $folder")
 
@@ -69,18 +76,17 @@ object PostSaver {
                         secondsOf(song) ?: throw IOException("Could not read how long the song is")
                     else SLIDE_SECONDS
                 if (!CoverArt.slideshow(App.context, stills, song, each, movie)) {
+                    movie.delete()
                     throw IOException("ffmpeg could not make the slideshow video")
                 }
-                // The parts were only for the video.
-                (written + listOfNotNull(song)).forEach { it.delete() }
-                folder.delete()
+                folder.deleteRecursively()
                 written.clear()
                 written += movie
             } else song?.let { written += it }
         } catch (e: Throwable) {
             // Half a post is worse than none: it looks finished in the gallery.
             written.forEach { it.delete() }
-            if (!single) folder.delete()
+            if (post.slideshow) folder.deleteRecursively() else if (!single) folder.delete()
             throw e
         }
         val paths = written.map { it.absolutePath }

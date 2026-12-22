@@ -465,6 +465,9 @@ class BubbleService :
             ((edge(left) + dp(BUBBLE_WINDOW_DP) / 2f - panelParams.x) /
                     (if (ui.sized) panelParams.width else dp(BUBBLE_PANEL_WIDTH_DP)))
                 .coerceIn(0f, 1f)
+        // Made once, out here: the first drag redraws the window, and one made in there would be
+        // swapped for a new one that never saw the finger go down.
+        val resize = resizer(fromLeft = !left, fromTop = place.above && !wide)
         val view =
             compose {
                 GrowFromBubble(shown.value, originInPanel, if (place.above && !wide) 1f else 0f) { BubblePanel(
@@ -476,7 +479,7 @@ class BubbleService :
                     sized = ui.sized,
                     gripLeft = !left,
                     gripTop = place.above && !wide,
-                    resize = resizer(fromLeft = !left, fromTop = place.above && !wide),
+                    resize = resize,
                     onInputFocus = {
                         typing = it
                         placePanel()
