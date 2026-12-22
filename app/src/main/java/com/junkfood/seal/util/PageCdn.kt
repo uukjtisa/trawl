@@ -79,6 +79,8 @@ data class PageMedia(
     /** The song behind a slideshow. */
     val music: String? = null,
     val durationSeconds: Int = 0,
+    /** The address it was found at, where [variants] may point at a copy of its playlist. */
+    val source: String = "",
 ) {
     val best: PageVariant
         get() = variants.maxByOrNull { it.height } ?: variants.first()

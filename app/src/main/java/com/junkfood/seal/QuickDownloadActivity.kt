@@ -226,6 +226,7 @@ class QuickDownloadActivity : ComponentActivity() {
 
                         SelectionState.Idle -> {}
                         is SelectionState.PostSelection,
+                        is SelectionState.PageSelection,
                         is SelectionState.AlreadyDownloaded ->
                             BeforeDownload(
                                 state = selectionState,

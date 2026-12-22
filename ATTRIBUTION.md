@@ -44,6 +44,14 @@ exists to fork at all, and it was substantial, unglamorous work.
 part. Every app in this chain is a user interface over their extractors, which they keep
 working against sites that actively try to break them.
 
+**[Brave's adblock-rust](https://github.com/brave/adblock-rust)** (MPL-2.0) decides what is an advert
+on the pages Trawl opens. The scripts that disarm adverts, and the harmless stand-ins for them, are
+[uBlock Origin's](https://github.com/gorhill/uBlock) (GPL-3.0), by Raymond Hill and contributors. The
+rules come from the people who keep them up every day: [EasyList and EasyPrivacy](https://easylist.to),
+[uBlock Origin's filter lists](https://github.com/uBlockOrigin/uAssets) by Raymond Hill and
+contributors, and [Peter Lowe's list](https://pgl.yoyo.org/adservers/). The lists are
+not part of Trawl: the phone fetches them from their authors, under their authors' terms.
+
 **All [original Seal contributors](https://github.com/JunkFood02/Seal/graphs/contributors).**
 
 **Trawl's own contribution is the interface and personal customisation.** The engine, the

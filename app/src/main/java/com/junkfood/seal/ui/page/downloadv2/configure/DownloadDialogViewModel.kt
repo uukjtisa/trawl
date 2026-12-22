@@ -17,6 +17,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.junkfood.seal.database.objects.DownloadedVideoInfo
 import com.junkfood.seal.util.Duplicates
 import com.junkfood.seal.util.PageMedia
+import com.junkfood.seal.util.PageWatch
 import com.junkfood.seal.util.ResolveTrace
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +62,14 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
             val preferences: DownloadUtil.DownloadPreferences,
             /** The download that stopped to ask. The picked items take its place. */
             val replaces: Task? = null,
+        ) : SelectionState
+
+        /** Several videos on a page, none of them clearly the one. */
+        data class PageSelection(
+            val url: String,
+            val videos: List<PageMedia>,
+            val preferences: DownloadUtil.DownloadPreferences,
+            val replaces: Task?,
         ) : SelectionState
 
         /** Some of these links are already on the phone. Asks; it never refuses. */
@@ -123,6 +132,9 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         /** Open the picker for a download that stopped at a post with several items. */
         data class PickItems(val url: String, val taskId: String) : Action
 
+        /** The picked video of a page. */
+        data class SavePageVideo(val video: PageMedia) : Action
+
         /** The picked items of a post. */
         data class SavePost(
             val url: String,
@@ -180,6 +192,16 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                     resetSelectionState()
                 }
                 is Action.PickItems -> pickItems(this)
+                is Action.SavePageVideo -> {
+                    (mSelectionStateFlow.value as? SelectionState.PageSelection)?.let {
+                        it.replaces?.let { old ->
+                            downloader.remove(old)
+                            BubbleTasks.dismiss(old.id)
+                        }
+                        downloader.enqueue(Task(url = PageWatch.keep(it.url, video), preferences = it.preferences))
+                    }
+                    resetSelectionState()
+                }
                 is Action.RunCommand -> runCommand(url, template, preferences)
                 Action.HideSheet -> hideDialog()
                 is Action.ShowSheet -> showDialog(this)
@@ -356,6 +378,10 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         val task = downloader.getTaskStateMap().keys.firstOrNull { it.id == action.taskId }
         val preferences =
             task?.preferences ?: DownloadUtil.DownloadPreferences.createFromPreferences()
+        PageWatch.choicesOf(url).takeIf { it.size > 1 }?.let { videos ->
+            mSelectionStateFlow.update { SelectionState.PageSelection(url, videos, preferences, task) }
+            return
+        }
         fun show(post: PageMedia) =
             mSelectionStateFlow.update {
                 SelectionState.PostSelection(url, post, preferences, replaces = task)

@@ -138,6 +138,44 @@ minutes rather than X's ten — a stale entry here is not a slow download, it is
 
 ---
 
+## Any other page
+
+When a site's own route and yt-dlp have both failed, Trawl opens the page itself. A site has to give
+its own player an address that works, so the player is what Trawl listens to.
+
+### Out of sight
+
+`PageWatch` loads the page in a web view on a private screen, and `page_agent.js` starts its player:
+it closes what covers the page, presses play, and waits through an intro. It is silent, and it never
+answers a question that is the visitor's to answer, such as an age or a consent.
+
+Android shows which addresses a page asks for, but not what came back. So every address that could be
+a video is asked for once more and has to prove it: a playlist has to read like one, and a file has to
+start like one. Protected and live video is left alone.
+
+Which find is the page's own video is decided by the player's own length. If nothing fits, the answer
+is no video rather than a likely one. If there are several and no telling, the card asks.
+
+### In sight
+
+"Show me the page" on a failed card opens the same page for the person to use: a check for humans, an
+age gate and a sign-in are theirs to pass. `PageCatch` listens the same way and presses nothing.
+Playing the video is what makes it show up in the bar below.
+
+### Adverts
+
+`PageShield` refuses adverts and trackers on both, using Brave's engine (`native/shield`) and the usual
+public filter lists, which the phone fetches and renews every four days. A single site can be switched
+off from its page. The native library is built with `tools/build_shield.py`.
+
+### What it cannot do
+
+- Protected (DRM) video, or a page that will not play in Android's web view at all.
+- Pass a check for humans without a human.
+- Block as much as a full browser extension does, on sites that fight blockers.
+
+---
+
 ## Shared behaviour
 
 ### Format ladders

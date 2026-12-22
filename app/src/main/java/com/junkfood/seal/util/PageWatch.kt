@@ -73,10 +73,24 @@ internal object PageWatch {
 
     private val hits = ConcurrentHashMap<String, Pair<Long, PageMedia>>()
     private val misses = ConcurrentHashMap<String, Long>()
+    private val choices = ConcurrentHashMap<String, List<PageMedia>>()
 
     /** What an earlier [find] got for [url], while its addresses are still likely to work. */
     fun remembered(url: String): PageMedia? =
         hits[url]?.takeIf { (at, _) -> System.currentTimeMillis() - at < KEEP_MS }?.second
+
+    /** The videos of a page none of which was clearly the one, for somebody to pick from. */
+    fun choicesOf(url: String): List<PageMedia> = choices[url].orEmpty()
+
+    /**
+     * Keeps a picked video for the queue, and returns the link to queue it under. A page can hold
+     * several, so the link carries a mark that says which: a later download finds the same one.
+     */
+    fun keep(pageUrl: String, media: PageMedia): String {
+        val url = PageWatchRules.marked(pageUrl, media.source.ifEmpty { media.best.url })
+        hits[url] = System.currentTimeMillis() to media.copy(id = ID + Integer.toHexString(url.hashCode()))
+        return url
+    }
 
     /** Whether [id] is a video this route found: its addresses have to come from here again. */
     fun isOurs(id: String) = id.startsWith(ID)
@@ -96,6 +110,7 @@ internal object PageWatch {
     fun worthIt(url: String, error: String?): Boolean =
         PAGE_WATCH.getBoolean() &&
             url.startsWith("http", ignoreCase = true) &&
+            !PageWatchRules.isYouTubePage(url) &&
             ("Unsupported URL" in error.orEmpty() || !RetryPolicy.isFinal(error)) &&
             System.currentTimeMillis() - (misses[url] ?: 0L) > MISS_MS
 
@@ -118,7 +133,7 @@ internal object PageWatch {
         return media
     }
 
-    private data class Hint(val url: String, val kind: Kind, val headers: Map<String, String>)
+    data class Hint(val url: String, val kind: Kind, val headers: Map<String, String>)
 
     private class Page(
         val url: String,
@@ -132,7 +147,11 @@ internal object PageWatch {
     // ---------------------------------------------------------------- what was found
 
     private fun choose(page: Page): PageMedia? {
-        page.player?.frame?.takeIf(PageWatchRules::isYouTube)?.let { return media(page, embedded(it, page.url)) }
+        val wanted = PageWatchRules.markOf(page.url)
+        choices.remove(page.url)
+        if (wanted == null) {
+            page.player?.frame?.takeIf(PageWatchRules::isYouTube)?.let { return media(page, embedded(it, page.url)) }
+        }
         val own = page.player?.src?.substringBefore('?')
         val found =
             page.hints
@@ -142,12 +161,24 @@ internal object PageWatch {
                 )
                 .take(MOST_ASKED)
                 .mapNotNull(::prove)
-        val best = PageWatchRules.pick(found, page.player)
+        if (wanted != null) {
+            // Somebody picked this one. If it is gone, another one is not what they asked for.
+            val all = found + page.embeds.map { embedded(it.substringBefore('?'), page.url) }
+            return all.firstOrNull { PageWatchRules.markFor(it.url) == wanted }?.let { media(page, it) }
+        }
+        val best = PageWatchRules.sure(found, page.player)
+        val several = PageWatchRules.distinct(found)
+        // Not one of them is clearly the page's own, so whoever asked for it can say.
+        if (best == null && several.size > 1) {
+            choices[page.url] = several.map { media(page.url, page.title, page.image, it, it.seconds) }
+            TrawlLog.i("$TAG: ${several.size} videos, none clearly the page's own")
+            return null
+        }
         TrawlLog.i("$TAG: ${page.hints.size} hints, ${found.size} real, ${page.embeds.size} embeds, chose ${best?.kind}")
         return (best ?: page.embeds.firstOrNull()?.let { embedded(it, page.url) })?.let { media(page, it) }
     }
 
-    private fun embedded(frame: String, referer: String) =
+    fun embedded(frame: String, referer: String) =
         Found(
             frame,
             Kind.FILE,
@@ -155,7 +186,8 @@ internal object PageWatch {
             variants = listOf(PageVariant(EMBED, frame, 0, 0L)),
         )
 
-    private fun prove(hint: Hint): Found? {
+    /** Asks for what a player asked for, and says what it is. Null when it is not a video. */
+    fun prove(hint: Hint): Found? {
         if (hint.kind == Kind.FILE) {
             val (_, size) = DirectFileCdn.verify(hint.url, hint.headers) ?: return null
             if (size in 1 until LEAST_BYTES) return null
@@ -184,6 +216,7 @@ internal object PageWatch {
             seconds = PageWatchRules.seconds(timed),
             variants = PageWatchRules.variants(text, source),
             master = master || "<MPD" in text,
+            parts = if (master) PageWatchRules.parts(text, hint.url) else emptySet(),
         )
     }
 
@@ -201,17 +234,21 @@ internal object PageWatch {
     private fun join(base: String, ref: String): String? =
         runCatching { URI(base).resolve(ref).toString() }.getOrNull()
 
-    private fun media(page: Page, found: Found): PageMedia {
-        val host = DirectFileCdn.hostOf(page.url).removePrefix("www.")
+    private fun media(page: Page, found: Found): PageMedia =
+        media(page.url, page.title, page.image, found, page.player?.seconds ?: found.seconds)
+
+    fun media(url: String, title: String, image: String?, found: Found, seconds: Double): PageMedia {
+        val host = DirectFileCdn.hostOf(url).removePrefix("www.")
         return PageMedia(
-            id = ID + Integer.toHexString(page.url.hashCode()),
+            id = ID + Integer.toHexString(url.hashCode()),
             // A player from elsewhere knows the video's own name; the page around it may be a list.
-            title = if (found.variants.first().label == EMBED) "" else page.title.replace(Regex("""[/\\:*?"<>|\r\n\t]"""), "_").trim().take(90).ifBlank { host },
+            title = if (found.variants.first().label == EMBED) "" else title.replace(Regex("""[/\\:*?"<>|\r\n\t]"""), "_").trim().take(90).ifBlank { host },
             uploader = host,
-            thumbnail = page.image,
+            thumbnail = image,
             headers = found.headers,
             variants = found.variants,
-            durationSeconds = (page.player?.seconds ?: found.seconds).toInt(),
+            durationSeconds = seconds.toInt(),
+            source = found.url,
         )
     }
 
@@ -232,6 +269,7 @@ internal object PageWatch {
         private var taps = 0
         private var opened = false
         private var arrived = false
+        @Volatile private var guard: PageShield.Guard? = null
 
         /** The page is showing something else than what was asked for: none of it counts. */
         @Volatile private var lost = false
@@ -284,11 +322,13 @@ internal object PageWatch {
                 setSupportMultipleWindows(true)
                 javaScriptCanOpenWindowsAutomatically = false
                 // Sites hand an app's web view less than they hand a browser.
-                userAgentString = userAgentString.replace("; wv", "").replace(Regex("""Version/\S+ """), "")
+                userAgentString = browserAgent(userAgentString)
                 agent = userAgentString
             }
             if (canMute) WebViewCompat.setAudioMuted(view, true) else TrawlLog.i("$TAG: no mute switch, silent players only")
             CookieManager.getInstance().setAcceptCookie(true)
+            guard = PageShield.Guard(view).apply { attach() }
+            guard?.top = PageWatchRules.unmarked(url)
             view.webViewClient = Client(script)
             view.webChromeClient = Quiet
             if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
@@ -313,7 +353,7 @@ internal object PageWatch {
             }
             view.onResume()
             startedAt = SystemClock.elapsedRealtime()
-            view.loadUrl(url)
+            view.loadUrl(PageWatchRules.unmarked(url))
             main.postDelayed(look, LOOK_EVERY_MS)
         }
 
@@ -409,20 +449,19 @@ internal object PageWatch {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val asked = request.url.toString()
                 // Refused like a dead server: an empty "yes" leaves some players waiting for ever.
-                if (PageWatchRules.isAd(asked))
-                    return WebResourceResponse(
-                        "text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)),
-                    )
+                if (PageWatchRules.isAd(asked)) return refused()
                 if (PageWatchRules.isEmbed(asked)) synchronized(hints) { embeds += asked }
                 val sent = request.requestHeaders.orEmpty()
                 val kind = if (request.isForMainFrame) null else PageWatchRules.kindOf(asked, sent)
                 if (kind != null) {
                     val key = asked.substringBefore('?')
                     synchronized(hints) {
-                        if (key !in hints) hints[key] = Hint(asked, kind, headersFor(asked, sent))
+                        if (key !in hints) hints[key] = Hint(asked, kind, headersFor(asked, sent, agent, url))
                     }
+                    // A video is never refused by a list: it is proven afterwards, or not taken.
+                    return null
                 }
-                return null
+                return guard?.judge(request)
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -433,6 +472,7 @@ internal object PageWatch {
             }
 
             override fun onPageStarted(view: WebView, started: String, favicon: Bitmap?) {
+                guard?.top = started
                 if (!arrived) {
                     arrived = true
                     startedAt = SystemClock.elapsedRealtime()
@@ -452,16 +492,26 @@ internal object PageWatch {
             }
         }
 
-        private fun headersFor(asked: String, sent: Map<String, String>): Map<String, String> = buildMap {
+    }
+
+    fun browserAgent(default: String): String =
+        default.replace("; wv", "").replace(Regex("""Version/\S+ """), "")
+
+    /** Like a dead server. */
+    fun refused() =
+        WebResourceResponse("text/plain", "utf-8", 403, "Blocked", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
+    /** What it takes to be let in again: who asked, from where, and the cookies that go with it. */
+    fun headersFor(asked: String, sent: Map<String, String>, agent: String, page: String): Map<String, String> =
+        buildMap {
             put("User-Agent", agent)
-            put("Referer", sent.entries.firstOrNull { it.key.equals("Referer", true) }?.value ?: url)
+            put("Referer", sent.entries.firstOrNull { it.key.equals("Referer", true) }?.value ?: page)
             sent.entries.firstOrNull { it.key.equals("Origin", true) }?.let { put("Origin", it.value) }
             CookieManager.getInstance().getCookie(asked)?.takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
         }
-    }
 
     /** While developing, a copy pushed to the phone goes first, so a change needs no new build. */
-    private fun agentScript(): String {
+    fun agentScript(): String {
         if (BuildConfig.DEBUG) {
             val pushed = File(App.context.getExternalFilesDir(null), "page_agent.js")
             if (pushed.isFile) return pushed.readText()

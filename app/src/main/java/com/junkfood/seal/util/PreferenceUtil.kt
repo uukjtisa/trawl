@@ -178,6 +178,9 @@ const val STREAMABLE_CDN_FIRST = "streamable_cdn_first"
 const val DIRECT_FILE_FIRST = "direct_file_first"
 // The last resort: open the page out of sight and take what its player loads.
 const val PAGE_WATCH = "page_watch"
+// Ads kept out of the pages Trawl opens, and the sites it is off for, one to a line.
+const val PAGE_SHIELD = "page_shield"
+const val PAGE_SHIELD_OFF = "page_shield_off"
 const val PORNHUB_CDN_FIRST = "pornhub_cdn_first"
 // Paste a copied link straight into the floating panel's field when it opens. Default ON: it
 // fills a text field and nothing more, so there is nothing to protect the user from. Only
@@ -384,6 +387,7 @@ private val BooleanPreferenceDefaults =
         FACEBOOK_CDN_FIRST to true,
         DIRECT_FILE_FIRST to true,
         PAGE_WATCH to true,
+        PAGE_SHIELD to true,
         PORNHUB_CDN_FIRST to true,
         INSTAGRAM_CDN_FIRST to true,
         THREADS_CDN_FIRST to true,

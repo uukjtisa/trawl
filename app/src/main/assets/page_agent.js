@@ -4,6 +4,8 @@
 // nothing else. Used by PageWatch.kt in the app and by tools/probe_page.py on a PC.
 (() => {
   if (window.__trawl) return;
+  // In the page somebody has open, they drive: nothing is pressed, silenced or pretended.
+  const WATCH = !!window.__trawlWatch;
   const quietly = (fn) => {
     try {
       return fn();
@@ -18,12 +20,12 @@
 
   // This page is on no screen, so the browser tells it that nothing is visible and stops drawing.
   // Players that wait to be seen, or for the next drawn frame, would wait for ever.
-  quietly(() => {
+  if (!WATCH) quietly(() => {
     Object.defineProperty(document, 'hidden', { get: () => false });
     Object.defineProperty(document, 'visibilityState', { get: () => 'visible' });
     document.hasFocus = () => true;
   });
-  quietly(() => {
+  if (!WATCH) quietly(() => {
     const raf = window.requestAnimationFrame.bind(window);
     const caf = window.cancelAnimationFrame.bind(window);
     const waiting = new Map();
@@ -52,7 +54,7 @@
       caf(w.real);
     };
   });
-  quietly(() => {
+  if (!WATCH) quietly(() => {
     const Real = window.IntersectionObserver;
     if (!Real) return;
     // Only what a visitor would meet near the top: "seen" for everything would load forty videos.
@@ -88,11 +90,11 @@
   const said = new WeakMap();
   const saidOf = (v) => said.get(v) || said.set(v, { muted: false, volume: 1 }).get(v);
   const hush = (v) => {
-    if (!(v instanceof HTMLMediaElement)) return;
+    if (WATCH || !(v instanceof HTMLMediaElement)) return;
     if (!muted.get.call(v)) muted.set.call(v, true);
     if (volume.get.call(v) !== 0) volume.set.call(v, 0);
   };
-  quietly(() => {
+  if (!WATCH) quietly(() => {
     Object.defineProperty(M, 'muted', { configurable: true, enumerable: true, get() { return saidOf(this).muted; }, set(x) { saidOf(this).muted = !!x; hush(this); } });
     Object.defineProperty(M, 'volume', { configurable: true, enumerable: true, get() { return saidOf(this).volume; }, set(x) { saidOf(this).volume = Number(x); hush(this); } });
   });
@@ -112,7 +114,7 @@
     };
   });
   // Sound made by a script goes through one last node, which is turned off.
-  quietly(() => {
+  if (!WATCH) quietly(() => {
     const B = window.BaseAudioContext?.prototype;
     const end = B && Object.getOwnPropertyDescriptor(B, 'destination');
     if (!end) return;
@@ -136,7 +138,7 @@
   // Many pages spend the first press or two on an advert's window. It gets a window that is none,
   // and that press does not count as one of ours.
   let popups = 0;
-  quietly(() => {
+  if (!WATCH) quietly(() => {
     window.open = () => {
       popups++;
       return { closed: false, close() {}, focus() {}, blur() {}, postMessage() {}, opener: null, location: { href: 'about:blank', replace() {}, assign() {} }, document: { write() {}, close() {}, open() {} } };
@@ -187,6 +189,7 @@
     for (const f of all('iframe[loading=lazy]')) f.loading = 'eager';
   };
   const press = () => {
+    if (WATCH) return;
     quietly(wake);
     const v = mainOne();
     if (!v || !v.paused || v.ended) return;
@@ -290,7 +293,7 @@
   let lost = false;
   let loadingSince = 0;
   const drive = () => {
-    if (age() < 2500) return;
+    if (WATCH || age() < 2500) return;
     home ||= location.pathname;
     // A press opened another video in the same page. Nothing seen from here on is what was asked for.
     if (moves && location.pathname !== home) lost = true;

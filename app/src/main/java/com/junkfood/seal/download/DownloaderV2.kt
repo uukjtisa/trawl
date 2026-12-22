@@ -686,6 +686,23 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                         }
                         // Paused or cancelled meanwhile: that state is the answer, not this one.
                         if (task.downloadState !is FetchingInfo) return@onFailure
+                        val videos = PageWatch.choicesOf(url)
+                        if (videos.size > 1) {
+                            val reason =
+                                appContext.resources.getQuantityString(
+                                    R.plurals.page_has_videos, videos.size, videos.size,
+                                )
+                            retryCountMap.remove(id)
+                            task.viewState = task.viewState.copy(title = videos.first().title.ifBlank { url })
+                            task.downloadState =
+                                Error(action = FetchInfo, message = withReason(reason), pick = true)
+                            NotificationUtil.notifyError(
+                                title = viewState.title,
+                                notificationId = notificationId,
+                                report = reason,
+                            )
+                            return@onFailure
+                        }
                         // A moment's trouble while the app was away used to become a failed card
                         // that worked on the first tap of Retry.
                         if (task.tryAgainLater(throwable, FetchInfo)) return@onFailure

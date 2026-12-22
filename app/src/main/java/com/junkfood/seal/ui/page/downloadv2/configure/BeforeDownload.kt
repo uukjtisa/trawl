@@ -27,6 +27,7 @@ import com.junkfood.seal.ui.component.SealDialogButtonVariant
 import com.junkfood.seal.ui.component.TopButtonShape
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel.Action
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel.SelectionState
+import com.junkfood.seal.ui.page.showpage.PickVideoSheet
 import com.junkfood.seal.util.FileFacts
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.makeToast
@@ -54,6 +55,18 @@ fun BeforeDownload(
                 },
             )
         is SelectionState.AlreadyDownloaded -> AlreadyDownloadedDialog(state, onActionPost, onDone)
+        is SelectionState.PageSelection ->
+            PickVideoSheet(
+                videos = state.videos,
+                onDismissRequest = {
+                    onActionPost(Action.Reset)
+                    onDone()
+                },
+                onDownload = {
+                    onActionPost(Action.SavePageVideo(it))
+                    onDone()
+                },
+            )
         else -> {}
     }
 }

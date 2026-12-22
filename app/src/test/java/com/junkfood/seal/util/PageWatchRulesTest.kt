@@ -71,6 +71,44 @@ class PageWatchRulesTest {
     }
 
     @Test
+    fun `a video keeps its mark when its address is signed again`() {
+        val link = PageWatchRules.marked("https://site/watch?v=1", "https://cdn/a.m3u8?sig=1")
+        assertEquals("https://site/watch?v=1", PageWatchRules.unmarked(link))
+        assertEquals(PageWatchRules.markFor("https://cdn/a.m3u8?sig=2"), PageWatchRules.markOf(link))
+        assertEquals("picked again", link, PageWatchRules.marked(link, "https://cdn/a.m3u8?sig=3"))
+        assertNull(PageWatchRules.markOf("https://site/watch?v=1#comments"))
+        assertFalse(PageWatchRules.markFor("https://cdn/b.m3u8") == PageWatchRules.markOf(link))
+    }
+
+    @Test
+    fun `one video in several qualities is one video`() {
+        val master =
+            list("master", 60.0, 1080, master = true)
+                .copy(parts = PageWatchRules.parts("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nlow.m3u8?t=1\n", "https://cdn/master.m3u8"))
+        assertEquals(listOf(master), PageWatchRules.distinct(listOf(list("low", 58.0), master)))
+        assertEquals("no master seen", 1, PageWatchRules.distinct(listOf(list("a", 60.0), list("b", 60.1))).size)
+        assertEquals(2, PageWatchRules.distinct(listOf(list("a", 60.0), list("c", 90.0))).size)
+    }
+
+    @Test
+    fun `a person is asked only when the page does not say`() {
+        val two = listOf(list("a", 60.0), list("c", 90.0))
+        assertNull(PageWatchRules.sure(two, null))
+        assertNull(PageWatchRules.sure(two, player("blob:x", 0.0)))
+        assertEquals("https://cdn/a.m3u8", PageWatchRules.sure(two, player("blob:x", 60.0))?.url)
+        assertEquals("https://cdn/c.m3u8", PageWatchRules.sure(two, player("https://cdn/c.m3u8?s=1", 0.0))?.url)
+        assertEquals("https://cdn/a.m3u8", PageWatchRules.sure(two.take(1), null)?.url)
+    }
+
+    @Test
+    fun `YouTube's own links are left to yt-dlp`() {
+        listOf("https://youtu.be/abc", "https://www.youtube.com/watch?v=abc", "https://m.youtube.com/shorts/abc")
+            .forEach { assertTrue(it, PageWatchRules.isYouTubePage(it)) }
+        assertFalse(PageWatchRules.isYouTubePage("https://notyoutube.com/watch?v=abc"))
+        assertFalse(PageWatchRules.isYouTubePage("https://news.example/?ref=youtube.com"))
+    }
+
+    @Test
     fun `a playlist still works after it is copied`() {
         val text = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"a/sound.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\n../low.m3u8?t=1\nhttps://b/hi.m3u8\n"
         assertEquals(

@@ -915,6 +915,24 @@
     <string name="peek_action">Get Peek</string>
     <string name="direct_sites">Direct sites</string>
     <string name="direct_sites_desc">%1$d sites Trawl reads by itself, one switch each</string>
+    <string name="page_show">Show me the page</string>
+    <string name="page_press_play">Press play on the video, and it shows up here</string>
+    <string name="page_see_all">See all %1$d</string>
+    <string name="page_found">Found on this page</string>
+    <string name="page_video_number">Video %1$d</string>
+    <string name="page_embedded">Video from another site</string>
+    <string name="page_queued">Added to the queue</string>
+    <string name="page_reload">Reload</string>
+    <plurals name="page_has_videos">
+        <item quantity="one">found %1$d video, pick it to download</item>
+        <item quantity="other">found %1$d videos, pick one</item>
+    </plurals>
+    <string name="page_shield">Block ads on pages</string>
+    <string name="page_shield_desc">Keeps ads and pop-ups out of the pages Trawl opens. A single site can be switched off from its page</string>
+    <string name="page_shield_title">Ads on %1$s</string>
+    <string name="page_shield_strong">Strong</string>
+    <string name="page_shield_off">Off</string>
+    <string name="page_ad_stopped">Stopped an ad from opening</string>
     <string name="page_watch">Any other page</string>
     <string name="page_watch_desc">When everything else fails, opens the page out of sight and takes the video its player loads</string>
     <string name="direct_sites_info">Trawl reads these sites itself first. If that does not work, or the switch is off, yt-dlp takes over.</string>

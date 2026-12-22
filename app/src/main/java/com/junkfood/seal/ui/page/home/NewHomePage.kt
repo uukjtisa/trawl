@@ -154,6 +154,7 @@ import com.junkfood.seal.ui.component.ConfirmButton
 import com.junkfood.seal.ui.component.DismissButton
 import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.ui.theme.GradientDarkColors
+import com.junkfood.seal.util.PageWatchRules
 import com.junkfood.seal.util.DatabaseUtil
 import com.junkfood.seal.util.DownloadUtil
 import androidx.compose.material.icons.outlined.MusicNote
@@ -271,6 +272,7 @@ fun NewHomePage(
     onNavigateToThumbnailDownload: () -> Unit = {},
     onNavigateToCommentDownload: () -> Unit = {},
     dialogViewModel: DownloadDialogViewModel,
+    onShowPage: (String) -> Unit = {},
     downloader: DownloaderV2 = koinInject(),
 ) {
     val view = LocalView.current
@@ -1141,6 +1143,7 @@ fun NewHomePage(
                                 UiAction.Delete -> showActiveDeleteDialog = true
                                 UiAction.Resume -> downloader.resume(task)
                                 UiAction.Retry -> downloader.restart(task)
+                                UiAction.ShowPage -> onShowPage(task.url)
                                 UiAction.PickItems ->
                                     dialogViewModel.postAction(Action.PickItems(task.url, task.id))
                                 is UiAction.CopyErrorReport -> {
@@ -1963,6 +1966,21 @@ fun ActiveDownloadCard(
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
+                        }
+                    }
+
+                    // Nothing could read it, but the person can open the page and press play themselves.
+                    if (
+                        downloadState is Task.DownloadState.Error &&
+                            !needsPick &&
+                            task.url.startsWith("http") &&
+                            !PageWatchRules.isYouTubePage(task.url)
+                    ) {
+                        TextButton(
+                            onClick = { onAction(UiAction.ShowPage) },
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                        ) {
+                            Text(stringResource(R.string.page_show))
                         }
                     }
 

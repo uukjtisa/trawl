@@ -28,9 +28,11 @@ import com.junkfood.seal.ui.component.PreferenceInfo
 import com.junkfood.seal.ui.component.PreferenceSwitch
 import com.junkfood.seal.util.DIRECT_FILE_FIRST
 import com.junkfood.seal.util.DirectResolvers
+import com.junkfood.seal.util.PAGE_SHIELD
 import com.junkfood.seal.util.PAGE_WATCH
 import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.TravelExplore
 
 /** One switch for every site Trawl reads by itself. The list is the registry, never a copy. */
@@ -73,6 +75,19 @@ fun DirectSitesPage(onNavigateBack: () -> Unit) {
                     onClick = {
                         on = !on
                         PreferenceUtil.updateValue(PAGE_WATCH, on)
+                    },
+                )
+            }
+            item {
+                var on by remember { mutableStateOf(PAGE_SHIELD.getBoolean()) }
+                PreferenceSwitch(
+                    title = stringResource(R.string.page_shield),
+                    description = stringResource(R.string.page_shield_desc),
+                    icon = Icons.Outlined.Shield,
+                    isChecked = on,
+                    onClick = {
+                        on = !on
+                        PreferenceUtil.updateValue(PAGE_SHIELD, on)
                     },
                 )
             }

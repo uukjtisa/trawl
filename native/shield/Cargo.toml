@@ -1,0 +1,22 @@
+[package]
+name = "trawlshield"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-only"
+description = "Trawl's ad blocker for its own page view: Brave's adblock engine behind four JNI calls."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+adblock = { version = "0.14", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+jni = "0.21"
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "unwind"
+strip = true

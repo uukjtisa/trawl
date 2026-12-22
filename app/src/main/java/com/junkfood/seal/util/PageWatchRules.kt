@@ -28,6 +28,8 @@ internal object PageWatchRules {
         val variants: List<PageVariant> = emptyList(),
         /** Holds every quality, not one of them. */
         val master: Boolean = false,
+        /** The single qualities a master lists: the same video, not others. */
+        val parts: Set<String> = emptySet(),
     ) {
         val height: Int
             get() = variants.maxOfOrNull { it.height } ?: 0
@@ -67,6 +69,15 @@ internal object PageWatchRules {
     fun isAd(url: String) = AD.containsMatchIn(url)
 
     fun isEmbed(url: String) = EMBED.containsMatchIn(url)
+
+    /**
+     * A link to YouTube itself. That is yt-dlp's alone: its player only ever asks for scrambled
+     * pieces, so opening the page would take half a minute and find nothing.
+     */
+    fun isYouTubePage(url: String): Boolean {
+        val host = url.substringAfter("://").substringBefore('/').substringBefore(':').lowercase()
+        return host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com")
+    }
 
     /** Its player asks for scrambled pieces, so yt-dlp is the only way. Others are better read here. */
     fun isYouTube(url: String) = isEmbed(url) && "youtube" in url.substringBefore("/embed/")
@@ -140,6 +151,59 @@ internal object PageWatchRules {
         return RedditCdn.ladder(text, url, "pg").ifEmpty { fromMpd }.ifEmpty {
             listOf(PageVariant("pg", url, 0, 0L))
         }
+    }
+
+    /** Every address a master playlist points at, without what changes from visit to visit. */
+    fun parts(master: String, base: String): Set<String> {
+        val whole = standalone(master, base)
+        val inTags = URI_IN_TAG.findAll(whole).map { it.groupValues[1] }
+        return (whole.lineSequence().filter { it.startsWith("http") } + inTags).map(::bare).toSet()
+    }
+
+    // ---------------------------------------------------------------- one of several
+
+    private const val MARK = "#trawl-"
+
+    /** The same for one video however its address is signed this time. */
+    fun markFor(mediaUrl: String): String = Integer.toHexString(bare(mediaUrl).hashCode())
+
+    fun marked(page: String, mediaUrl: String): String = unmarked(page) + MARK + markFor(mediaUrl)
+
+    fun markOf(url: String): String? = url.substringAfter(MARK, "").ifEmpty { null }
+
+    fun unmarked(url: String): String = url.substringBefore(MARK)
+
+    /** Each video once: not a master's own qualities, and not one address seen twice. */
+    fun distinct(found: List<Found>): List<Found> {
+        val parts = found.flatMapTo(HashSet()) { it.parts }
+        val sorted =
+            found
+                .filter { bare(it.url) !in parts }
+                .distinctBy { bare(it.url) }
+                .sortedWith(
+                    compareByDescending<Found> { it.master }
+                        .thenByDescending { it.seconds }
+                        .thenByDescending { it.height }
+                )
+        // Two playlists of one host, equally long to a fraction of a second: qualities of one video.
+        val each = ArrayList<Found>()
+        sorted.forEach { f ->
+            val twin = each.any { f.seconds > 0 && host(it.url) == host(f.url) && abs(it.seconds - f.seconds) < 0.2 }
+            if (!twin) each += f
+        }
+        return each.sortedWith(compareByDescending<Found> { it.seconds }.thenByDescending { it.height })
+    }
+
+    private fun host(url: String) = url.substringAfter("://").substringBefore('/')
+
+    /**
+     * The one to take without asking anybody, or null when a person has to say: several videos, and
+     * no player that tells which one is the page's own.
+     */
+    fun sure(found: List<Found>, player: Player?): Found? {
+        val best = pick(found, player) ?: return null
+        val known = (player?.seconds ?: 0.0) > 0 || bare(player?.src.orEmpty()) == bare(best.url)
+        return best.takeIf { known || distinct(found).size <= 1 }
     }
 
     // ---------------------------------------------------------------- choosing
