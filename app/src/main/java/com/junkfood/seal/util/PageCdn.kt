@@ -428,7 +428,11 @@ object FacebookCdn {
                 ?.unescapeHtml()
                 .let { facebookTitle(it, id) }
         TrawlLog.i("$TAG: $id resolved ${variants.size} rungs")
-        return PageMedia(id, title, "", metaContent(body, "og:image"), headers, variants)
+        // Signed out, Facebook names no picture for many videos; a frame stands in.
+        val still =
+            metaContent(body, "og:image")
+                ?: RemoteFrame.of(variants.minBy { it.height }.url, headers)
+        return PageMedia(id, title, "", still, headers, variants)
     }
 }
 
