@@ -216,6 +216,9 @@ const val NETWORK_PAUSE_DELAY_SECONDS = "network_pause_delay_seconds"
 // Download Control
 const val MAX_CONCURRENT_DOWNLOADS = "max_concurrent_downloads"
 
+/** How many more times a failed download is tried by itself. 0 is off. */
+const val AUTO_RETRIES = "auto_retries"
+
 // Set by the crash handler, read once on the next start: downloads cut off by a crash wait for a
 // tap, downloads cut off by the system killing the app resume by themselves.
 const val LAST_EXIT_CRASHED = "last_exit_crashed"
@@ -437,6 +440,7 @@ private val IntPreferenceDefaults =
         NETWORK_PAUSE_DELAY_SECONDS to 25,
         // 3, not his 5: iAware killed Trawl mid-download with several running on a 4 GB phone.
         MAX_CONCURRENT_DOWNLOADS to 3,
+        AUTO_RETRIES to 3,
         AUDIO_BITRATE to DEFAULT_AUDIO_BITRATE,
         ARIA2C_CONNECTIONS to ARIA2C_DEFAULT_CONNECTIONS,
     )

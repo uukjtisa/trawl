@@ -47,17 +47,14 @@ import com.junkfood.seal.ui.component.PreferenceSingleChoiceItem
 import com.junkfood.seal.ui.component.PreferenceSwitch
 import com.junkfood.seal.ui.page.security.LockScreen
 import com.junkfood.seal.util.AuthenticationManager
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
-import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.ui.component.TrawlSegmented
 import com.junkfood.seal.util.ARIA2C_CONNECTION_CHOICES
 import com.junkfood.seal.util.ARIA2C_DEFAULT_CONNECTIONS
 import com.junkfood.seal.util.ARIA2C_CONNECTIONS
 import com.junkfood.seal.util.FORMAT_LIST_VIEW
+import com.junkfood.seal.util.AUTO_RETRIES
 import com.junkfood.seal.util.MAX_CONCURRENT_DOWNLOADS
 import com.junkfood.seal.util.NETWORK_ANY
 import com.junkfood.seal.util.NETWORK_MOBILE_ONLY
@@ -154,138 +151,29 @@ fun TrawlExtrasPage(
             }
             
             item {
-                var maxConcurrentDownloads by remember { 
-                    mutableStateOf(MAX_CONCURRENT_DOWNLOADS.getInt()) 
-                }
-                var showCustomConcurrency by remember { mutableStateOf(false) }
-                
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                NumberSetting(
+                    title = stringResource(R.string.max_concurrent_downloads),
+                    key = MAX_CONCURRENT_DOWNLOADS,
+                    zeroLabel = stringResource(R.string.unlimited),
+                    zeroMark = "∞",
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.max_concurrent_downloads),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = if (maxConcurrentDownloads == 0) {
-                                    stringResource(R.string.unlimited_concurrent)
-                                } else {
-                                    stringResource(R.string.concurrent_downloads_desc, maxConcurrentDownloads)
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Text(
-                            text = if (maxConcurrentDownloads == 0) "∞" else maxConcurrentDownloads.toString(),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    
-                    androidx.compose.material3.Slider(
-                        // A custom number or Unlimited sits outside the slider, at its end.
-                        value =
-                            if (maxConcurrentDownloads in 1..10) maxConcurrentDownloads.toFloat() else 10f,
-                        onValueChange = { newValue ->
-                            maxConcurrentDownloads = newValue.roundToInt()
-                        },
-                        onValueChangeFinished = {
-                            MAX_CONCURRENT_DOWNLOADS.updateInt(maxConcurrentDownloads)
-                        },
-                        valueRange = 1f..10f,
-                        steps = 8,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "1",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "10",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        FilterChip(
-                            selected = maxConcurrentDownloads > 10,
-                            onClick = { showCustomConcurrency = true },
-                            label = {
-                                Text(
-                                    if (maxConcurrentDownloads > 10) maxConcurrentDownloads.toString()
-                                    else stringResource(R.string.custom_number)
-                                )
-                            },
-                        )
-                        FilterChip(
-                            selected = maxConcurrentDownloads == 0,
-                            onClick = {
-                                maxConcurrentDownloads = 0
-                                MAX_CONCURRENT_DOWNLOADS.updateInt(0)
-                            },
-                            label = { Text(stringResource(R.string.unlimited)) },
-                        )
-                    }
-                }
-
-                if (showCustomConcurrency) {
-                    var typed by remember {
-                        mutableStateOf(maxConcurrentDownloads.takeIf { it > 0 }?.toString().orEmpty())
-                    }
-                    val number = typed.toIntOrNull()?.takeIf { it in 1..999 }
-                    SealDialog(
-                        onDismissRequest = { showCustomConcurrency = false },
-                        title = { Text(stringResource(R.string.max_concurrent_downloads)) },
-                        text = {
-                            OutlinedTextField(
-                                value = typed,
-                                onValueChange = { v -> typed = v.filter(Char::isDigit).take(3) },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                            )
-                        },
-                        confirmButton = {
-                            TextButton(
-                                enabled = number != null,
-                                onClick = {
-                                    number?.let {
-                                        maxConcurrentDownloads = it
-                                        MAX_CONCURRENT_DOWNLOADS.updateInt(it)
-                                    }
-                                    showCustomConcurrency = false
-                                },
-                            ) { Text(stringResource(R.string.save)) }
-                        },
-                        dismissButton = {
-                            TextButton(onClick = { showCustomConcurrency = false }) {
-                                Text(stringResource(R.string.cancel))
-                            }
-                        },
-                    )
+                    if (it == 0) stringResource(R.string.unlimited_concurrent)
+                    else stringResource(R.string.concurrent_downloads_desc, it)
                 }
             }
-            
+
+            item {
+                NumberSetting(
+                    title = stringResource(R.string.auto_retries),
+                    key = AUTO_RETRIES,
+                    zeroLabel = stringResource(R.string.off),
+                    zeroMark = stringResource(R.string.off),
+                ) {
+                    if (it == 0) stringResource(R.string.auto_retries_off)
+                    else stringResource(R.string.auto_retries_desc, it)
+                }
+            }
+
             item {
                 var aria2cConnections by remember {
                     mutableStateOf(ARIA2C_CONNECTIONS.getInt().let { saved ->

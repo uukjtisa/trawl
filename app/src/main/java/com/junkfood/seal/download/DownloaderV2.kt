@@ -35,9 +35,8 @@ import com.junkfood.seal.util.AudioTools
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.PostSaver
 import com.junkfood.seal.util.FileUtil
+import com.junkfood.seal.util.AUTO_RETRIES
 import com.junkfood.seal.util.LAST_EXIT_CRASHED
-import com.junkfood.seal.util.PageHttp
-import com.junkfood.seal.util.shortReason
 import com.junkfood.seal.util.MAX_CONCURRENT_DOWNLOADS
 import com.junkfood.seal.util.NotificationUtil
 import com.junkfood.seal.util.PreferenceUtil
@@ -108,6 +107,9 @@ interface DownloaderV2 {
 
     fun remove(task: Task): Boolean
 
+    /** Which automatic retry a waiting task is on, 0 for none. Observable from a composable. */
+    fun retryAttempt(task: Task): Int = 0
+
     fun cleanup() {}
 }
 
@@ -151,8 +153,12 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     private val taskStateMap = mutableStateMapOf<Task, Task.State>()
     private val resumedProgressMap = java.util.concurrent.ConcurrentHashMap<String, Float>()
     // Tracks how many auto-retries have been attempted for each task (keyed by task ID).
-    // Cleared on success or after MAX_AUTO_RETRIES exhausted.
-    private val retryCountMap = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    // Cleared on success and when the tries set by the user are used up.
+    // Snapshot state, so a card can say which try it is on.
+    private val retryCountMap = mutableStateMapOf<String, Int>()
+
+    /** When a failed task may be tried again. Until then it waits without taking up a slot. */
+    private val notBefore = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private val waitingForNetwork = java.util.concurrent.ConcurrentHashMap<String, Task.RestartableAction>()
     private var networkPauseJob: Job? = null
     @Volatile private var networkDegradedAtMs: Long = 0L
@@ -166,14 +172,6 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     private val restored = CompletableDeferred<Unit>()
 
     companion object {
-        private const val MAX_AUTO_RETRIES = 3
-        private const val RETRY_DELAY_MS = 5_000L
-        private val NETWORK_ERROR_KEYWORDS = listOf(
-            "Unable to connect", "Connection reset", "timed out", "connect timed out",
-            "HTTP Error 5", "Network is unreachable", "nodename nor servname",
-            "Failed to establish", "RemoteDisconnected", "SSLError"
-        )
-
         // yt-dlp emits a progress line on essentially every stdout flush, which on a fast
         // connection can fire many times per second, with no throttling from this app or the
         // underlying youtubedl-android callback. Writing Compose state (which the Home screen's
@@ -193,8 +191,6 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
 
         private const val WAITING_RECHECK_MS = 3_000L
 
-        /** Waits before a link is read again, for trouble that passes. */
-        private val LOOKUP_RETRY_MS = longArrayOf(3_000L, 10_000L)
     }
     private val snapshotFlow = snapshotFlow { taskStateMap.toMap() }
 
@@ -458,15 +454,17 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                 val lookups = tasks.count { it.value.downloadState is FetchingInfo }
                 val (task, state) =
                     tasks.entries
-                        .filter { (_, state) ->
-                            state.downloadState == ReadyWithInfo ||
+                        .filter { (task, state) ->
+                            (state.downloadState == ReadyWithInfo ||
                                 state.downloadState == Idle &&
-                                    lookups < MAX_CONCURRENT_INFO_LOOKUPS
+                                    lookups < MAX_CONCURRENT_INFO_LOOKUPS) &&
+                                (notBefore[task.id] ?: 0L) <= System.currentTimeMillis()
                         }
                         .minWithOrNull(
                             compareBy<Map.Entry<Task, Task.State>> { it.value.downloadState }
                                 .thenBy { it.key }
                         ) ?: return
+                notBefore.remove(task.id)
                 if (state.downloadState == Idle) task.prepare() else task.download()
                 // Nothing moved: stop rather than spin.
                 if (taskStateMap[task]?.downloadState == state.downloadState) return
@@ -484,18 +482,29 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         }
     }
 
-    /** The site said why, and asking again will not change it: deleted, private, signed-in only. */
-    private fun isFinalAnswer(message: String?): Boolean {
-        val reason = shortReason(message.orEmpty()) ?: return false
-        // "Signed in" is X's answer, but a mirror may still have the post on the next try.
-        return " answered " !in reason && "signed in" !in reason && !reason.startsWith(PageHttp.UNREACHED)
+    /**
+     * Puts a failed task back in the queue when it has tries left, and says whether it did.
+     *
+     * The waits double, from 3 seconds to a minute. It waits as a queued task, so the next download
+     * gets its turn meanwhile.
+     */
+    private fun Task.tryAgainLater(throwable: Throwable, action: Task.RestartableAction): Boolean {
+        val allowed = AUTO_RETRIES.getInt()
+        val attempt = (retryCountMap[id] ?: 0) + 1
+        if (attempt > allowed || RetryPolicy.isFinal(throwable.message)) {
+            retryCountMap.remove(id)
+            notBefore.remove(id)
+            return false
+        }
+        val wait = RetryPolicy.waitMs(attempt)
+        TrawlLog.i("Try $attempt of $allowed in ${wait / 1000}s: ${throwable.message?.take(200)}")
+        notBefore[id] = System.currentTimeMillis() + wait
+        retryCountMap[id] = attempt
+        downloadState = startStateFor(action)
+        return true
     }
 
-    private fun isNetworkError(throwable: Throwable): Boolean {
-        return throwable.message?.let { msg ->
-            NETWORK_ERROR_KEYWORDS.any { msg.contains(it, ignoreCase = true) }
-        } ?: false
-    }
+    override fun retryAttempt(task: Task): Int = retryCountMap[task.id] ?: 0
 
     private fun scheduleNetworkPause() {
         networkPauseJob?.cancel()
@@ -626,18 +635,11 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                             }
                             return@onFailure
                         }
-                        // A lookup used to get one try where a download gets three, so a moment's
-                        // trouble while the app was away became a failed card that worked on the
-                        // first tap of Retry. A clear answer from the site is not tried again.
-                        val attempt = retryCountMap.getOrDefault(id, 0)
-                        if (attempt < LOOKUP_RETRY_MS.size && !isFinalAnswer(throwable.message)) {
-                            retryCountMap[id] = attempt + 1
-                            TrawlLog.i("Lookup failed, try ${attempt + 2}: ${throwable.message?.take(200)}")
-                            delay(LOOKUP_RETRY_MS[attempt])
-                            if (task.downloadState is FetchingInfo) task.downloadState = Idle
-                            return@onFailure
-                        }
-                        retryCountMap.remove(id)
+                        // Paused or cancelled meanwhile: that state is the answer, not this one.
+                        if (task.downloadState !is FetchingInfo) return@onFailure
+                        // A moment's trouble while the app was away used to become a failed card
+                        // that worked on the first tap of Retry.
+                        if (task.tryAgainLater(throwable, FetchInfo)) return@onFailure
                         val report = "${throwable.message}\n\n${DownloadKeepAlive.describe()}"
                         TrawlLog.e("Lookup failed for good: ${report.takeLast(600)}")
                         task.downloadState = Error(throwable = Exception(report, throwable), action = FetchInfo)
@@ -773,8 +775,6 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                                 throwable.message.orEmpty().take(700),
                             throwable,
                         )
-                        val retries = retryCountMap.getOrDefault(id, 0)
-                        val isNetworkError = isNetworkError(throwable)
                         val networkUnavailable = !PreferenceUtil.isNetworkAvailableForDownload()
                         if (networkUnavailable) {
                             ensureNetworkDegradedStart()
@@ -789,9 +789,9 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                                     else -> {}
                                 }
                                 delay(2_000L)
-                                if (downloadState is Running && !PreferenceUtil.isNetworkAvailableForDownload()) {
-                                    downloadState = ReadyWithInfo
-                                }
+                                // Waiting again either way. Left as "running" when the network had
+                                // come back in the meantime, it never moved again.
+                                if (downloadState is Running) downloadState = ReadyWithInfo
                                 return@onFailure
                             }
                             when (val preState = downloadState) {
@@ -810,25 +810,10 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                                 }
                                 else -> {}
                             }
-                        } else if (isNetworkError && retries < MAX_AUTO_RETRIES) {
-                            val attempt = retries + 1
-                            retryCountMap[id] = attempt
-                            Log.d(TAG, "Network error — retrying ($attempt/$MAX_AUTO_RETRIES) in ${RETRY_DELAY_MS}ms: ${throwable.message}")
-                            // Show retrying status in the running card
-                            when (val preState = downloadState) {
-                                is Running -> downloadState = preState.copy(
-                                    progress = preState.progress,
-                                    progressText = "Retrying ($attempt/$MAX_AUTO_RETRIES)..."
-                                )
-                                else -> {}
-                            }
-                            delay(RETRY_DELAY_MS)
-                            // Only retry if still in Running state (user didn't cancel)
-                            if (downloadState is Running) {
-                                downloadState = ReadyWithInfo
-                            }
+                        } else if (downloadState !is Running || tryAgainLater(throwable, Download)) {
+                            // Paused, cancelled, or waiting for its next try.
+                            return@onFailure
                         } else {
-                            retryCountMap.remove(id)
                             downloadState = Error(throwable = throwable, action = Download)
                             NotificationUtil.notifyError(
                                 title = viewState.title,
@@ -924,7 +909,10 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     /** Anything not restartable (already running, finished, removed) is left as it is. */
     private fun Task.restartImpl() {
         val preState = downloadState
-        if (preState is DownloadState.Restartable) downloadState = startStateFor(preState.action)
+        if (preState !is DownloadState.Restartable) return
+        retryCountMap.remove(id)
+        notBefore.remove(id)
+        downloadState = startStateFor(preState.action)
     }
 
     /** Only a link has details to go on with. Everything else always starts from the top. */
@@ -968,6 +956,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                 if (!isActive) return@launch
                 result
                     .onSuccess { paths ->
+                        retryCountMap.remove(id)
                         downloadState = Completed(paths.firstOrNull())
                         NotificationUtil.finishNotification(
                             notificationId,
@@ -987,6 +976,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                     }
                     .onFailure { e ->
                         TrawlLog.e("${work::class.simpleName} failed: ${e.message}", e)
+                        if (work is TypeInfo.Post && tryAgainLater(e, Download)) return@onFailure
                         downloadState = Error(throwable = e, action = Download)
                         NotificationUtil.notifyError(
                             title = viewState.title,

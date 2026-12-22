@@ -1796,6 +1796,8 @@ fun ActiveDownloadCard(
         else -> currentPhase
     }
     
+    // Waiting between tries is not the same as waiting for a turn.
+    val tryNumber = koinInject<DownloaderV2>().retryAttempt(task)
     val statusText = when (downloadState) {
         is Task.DownloadState.Running -> {
             val pct = if (progress >= 0) " ${(progress * 100).toInt()}%" else ""
@@ -1817,7 +1819,9 @@ fun ActiveDownloadCard(
         is Task.DownloadState.FetchingInfo -> stringResource(R.string.fetching_info)
         // Idle = waiting for a download slot to open; ReadyWithInfo = info fetched, waiting to start
         Task.DownloadState.Idle,
-        Task.DownloadState.ReadyWithInfo -> stringResource(R.string.queue_status)
+        Task.DownloadState.ReadyWithInfo ->
+            if (tryNumber > 0) stringResource(R.string.retrying_count, tryNumber)
+            else stringResource(R.string.queue_status)
         else -> ""
     }
     

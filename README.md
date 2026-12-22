@@ -183,6 +183,8 @@ step to the Kotlin function that implements it, so the two cannot quietly drift 
 ## The rest of the app
 
 - **Downloads that keep going** when you leave the app, and pick up again if the system closes it.
+- **Failed downloads try again by themselves**, three times unless you choose another number.
+- **Open a post in its own app** or your browser, from the three dots on any card or link.
 - **A picker for posts with several items.** Choose the pictures and clips, save them as files, or
   make a slideshow video with the post's song.
 - **Audio, properly.** M4A without re-encoding, or MP3, Opus and OGG at the bitrate you choose, with

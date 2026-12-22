@@ -10,6 +10,9 @@ package com.junkfood.seal.ui.page.links
 // what you send someone, and what still means something after the file is deleted to save space.
 // So this screen keeps the link and reports the file's status against it.
 
+import androidx.compose.material3.CircularProgressIndicator
+import com.junkfood.seal.download.DownloaderV2
+import org.koin.compose.koinInject
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.IconButton
@@ -404,7 +407,12 @@ private fun DayHeader(day: String) {
  * preview".
  */
 @Composable
-private fun LinkRow(entry: LinkEntry, onRedownload: () -> Unit) {
+private fun LinkRow(
+    entry: LinkEntry,
+    downloader: DownloaderV2 = koinInject(),
+    onRedownload: () -> Unit,
+) {
+    val live by rememberLiveDownload(entry.info.videoUrl, downloader)
     val tokens = LocalTrawlTokens.current
     val scheme = MaterialTheme.colorScheme
     // Stored thumbnail FIRST. It is a small image the format sheet has usually already cached,
@@ -474,24 +482,39 @@ private fun LinkRow(entry: LinkEntry, onRedownload: () -> Unit) {
             ) {
                 PlatformBadge(url = entry.info.videoUrl)
                 ToolBadge(direct = wasDirect(entry.info.extractor))
-                StatusPill(entry.status, tokens.ok, tokens.warn)
+                when (val now = live) {
+                    null -> StatusPill(entry.status, tokens.ok, tokens.warn)
+                    else -> LivePill(now)
+                }
             }
         }
 
-        // .lact -- one tap re-runs the link at the remembered quality.
+        // .lact -- one tap re-runs the link at the remembered quality. While it is on its way the
+        // button is a spinner instead, so a second tap cannot queue it twice.
         Box(
             Modifier.size(38.dp)
                 .clip(RoundedCornerShape(11.dp))
                 .background(tokens.surfaceHigh)
-                .clickable(onClick = onRedownload),
+                .clickable(enabled = live?.underway != true) {
+                    live?.again(downloader) ?: onRedownload()
+                },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                imageVector = Icons.Outlined.Refresh,
-                contentDescription = stringResource(R.string.redownload),
-                tint = scheme.primary,
-                modifier = Modifier.size(19.dp),
-            )
+            if (live?.underway == true) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    color = scheme.primary,
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription =
+                        stringResource(if (live == null) R.string.redownload else R.string.retry),
+                    tint = scheme.primary,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
         }
         LinkMenu(entry.info.videoUrl)
     }
@@ -541,6 +564,30 @@ private fun StatusPill(status: LinkStatus, ok: Color, warn: Color) {
             LinkStatus.SAVED -> stringResource(R.string.filter_saved) to ok
             LinkStatus.MISSING -> stringResource(R.string.filter_missing) to warn
         }
+    Pill(label, color)
+}
+
+/** What the queue is doing with this link, in the place of Saved or Missing. */
+@Composable
+private fun LivePill(live: LiveDownload) {
+    val tokens = LocalTrawlTokens.current
+    val scheme = MaterialTheme.colorScheme
+    when (live.phase) {
+        LiveDownload.Phase.QUEUED ->
+            Pill(
+                if (live.attempt > 0) stringResource(R.string.retrying_count, live.attempt)
+                else stringResource(R.string.bubble_queued),
+                scheme.secondary,
+            )
+        LiveDownload.Phase.DOWNLOADING ->
+            Pill(live.percent?.let { "$it%" } ?: stringResource(R.string.status_downloading), scheme.primary)
+        LiveDownload.Phase.PAUSED -> Pill(stringResource(R.string.status_paused), scheme.secondary)
+        LiveDownload.Phase.FAILED -> Pill(stringResource(R.string.bubble_failed), tokens.bad)
+    }
+}
+
+@Composable
+private fun Pill(label: String, color: Color) {
     Text(
         text = label.uppercase(),
         fontSize = 9.sp,
