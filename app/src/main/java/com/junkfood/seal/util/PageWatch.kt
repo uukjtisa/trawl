@@ -33,7 +33,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The last route, for a page nothing else can read: open it in the phone's own browser engine, out
- * of sight, press play, and take the video its player asks for.
+ * of sight, let the agent (assets/page_agent.js) drive it to its player, and take the video that
+ * player asks for.
  *
  * Android only shows an app the requests a page makes, not the answers, so an address is never
  * more than a hint here. [PageWatchRules] decides which are worth asking for, and each one has to
@@ -196,6 +197,9 @@ internal object PageWatch {
         private var lastTap = 0L
         private var taps = 0
         private var opened = false
+
+        /** The page is showing something else than what was asked for: none of it counts. */
+        @Volatile private var lost = false
         private var title = ""
         private var image: String? = null
 
@@ -217,7 +221,7 @@ internal object PageWatch {
                 web = null
             }
             return synchronized(hints) {
-                if (hints.isEmpty() && embeds.isEmpty()) null
+                if (lost || hints.isEmpty() && embeds.isEmpty()) null
                 else Page(url, hints.values.toList(), embeds.toList(), player, title, image)
             }
         }
@@ -271,6 +275,13 @@ internal object PageWatch {
         /** One frame's largest player. A page can say anything here, so it is only ever a hint. */
         private fun hear(message: String) {
             val m = JsonWalk.parse(message) ?: return
+            if (m["lost"].text == "true") {
+                TrawlLog.i("$TAG: the page went on to another video")
+                lost = true
+                done.countDown()
+                return
+            }
+            if (m["src"] == null) return
             val heard =
                 Player(
                     src = m["src"].text.orEmpty(),

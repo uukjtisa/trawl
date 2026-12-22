@@ -21,7 +21,15 @@ FILE = re.compile(r"\.(mp4|m4v|webm|mov|m4a|mp3|ogg|oga|opus|flac|wav)(\?|#|$)",
 AD = re.compile(r"doubleclick\.net|googlesyndication|googleadservices|2mdn\.net|imasdk\.googleapis|gvt1\.com|adnxs|moatads|spotx|teads|taboola|outbrain|amazon-adsystem|criteo|rubiconproject|pubmatic|freewheel|fwmrm|springserve|adsafeprotected|/vast[/.?]|/vpaid", re.I)
 # Players yt-dlp knows by name. Their frame's address is all it needs.
 EMBED = re.compile(r"^https://(www\.)?(youtube(-nocookie)?\.com/embed/[\w-]{11}|player\.vimeo\.com/video/\d+|(www|geo)\.dailymotion\.com/(embed|player).*video|streamable\.com/[eo]/\w+|players\.brightcove\.net/.*videoId=|cdn\.jwplayer\.com/players/|www\.facebook\.com/plugins/video|fast\.wistia\.(net|com)/embed/iframe)", re.I)
-SECONDS = 22
+SECONDS = 28
+# --unseen: what a page on no screen gets on a phone. Nothing is drawn, nothing is ever "visible".
+UNSEEN = "--unseen" in sys.argv
+BLIND = """
+window.requestAnimationFrame = () => 1;
+window.IntersectionObserver = class { constructor() {} observe() {} unobserve() {} disconnect() {} takeRecords() { return []; } };
+Object.defineProperty(Document.prototype, 'visibilityState', { get: () => 'hidden', configurable: true });
+Object.defineProperty(Document.prototype, 'hidden', { get: () => true, configurable: true });
+"""
 
 
 def kind(url, headers):
@@ -66,7 +74,9 @@ async def prove(url, referer, cookie):
 
 async def look(browser, page_url):
     ctx = await browser.new_context(user_agent=UA, viewport={"width": 412, "height": 892}, device_scale_factor=2, is_mobile=True, has_touch=True)
-    await ctx.add_init_script(AGENT)
+    await ctx.add_init_script((BLIND if UNSEEN else "") + AGENT)
+    if UNSEEN:
+        await ctx.route(re.compile(r"\.(png|jpe?g|webp|gif|avif)(\?|$)", re.I), lambda route: route.abort())
     await ctx.route(AD, lambda route: route.abort())
     page = await ctx.new_page()
     ctx.on("page", lambda p: asyncio.ensure_future(p.close()) if p != page else None)
@@ -90,6 +100,9 @@ async def look(browser, page_url):
                 mains = [await f.evaluate("window.__trawl ? __trawl.main() : null") for f in page.frames[:12]]
                 main = max([m for m in mains if m], key=lambda m: m["area"], default=main)
                 playing = sum([await f.evaluate("window.__trawl ? __trawl.playing() : 0") for f in page.frames[:12]])
+                if await page.evaluate("window.__trawl && __trawl.lost()"):
+                    found.clear(); print("   lost: the page went to another video", page_url[:60], flush=True)
+                    break
                 if found and playing:
                     settled += 1
                     if settled > 2: break
@@ -100,6 +113,7 @@ async def look(browser, page_url):
             except Exception:
                 pass  # the page moved on under us
         title = await page.title()
+        if not found: print("   stuck:", page_url[:60], await page.evaluate("window.__trawl && JSON.stringify(__trawl.state())"), flush=True)
     except Exception as e:
         title = f"({str(e).splitlines()[0][:80]})"
     page.remove_listener("request", note)
@@ -154,7 +168,7 @@ async def one(browser, url, gate):
 
 async def main():
     urls = []
-    for a in sys.argv[1:]:
+    for a in [a for a in sys.argv[1:] if a != "--unseen"]:
         urls += [l.strip() for l in open(a[1:], encoding="utf-8") if l.strip() and l[0] != "#"] if a[0] == "@" else [a]
     gate = asyncio.Semaphore(3)
     async with async_playwright() as p:

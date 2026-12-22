@@ -1,27 +1,101 @@
 // Runs in every frame of the page, before the page's own scripts.
-// Presses play the way a visitor would, and says where a real tap may help. It reads nothing else.
-// Used by PageWatch.kt in the app and by tools/probe_page.py on a PC.
+// Drives the page the way a visitor would until its player asks for the video: gets the player
+// loaded, closes what lies over it, presses play. It says where a real tap may help, and reads
+// nothing else. Used by PageWatch.kt in the app and by tools/probe_page.py on a PC.
 (() => {
   if (window.__trawl) return;
-  const seen = new WeakSet();
-  const roots = [];
-  const media = () => {
-    const out = [];
-    const walk = (root) => {
-      out.push(...root.querySelectorAll('video,audio'));
-      for (const e of root.querySelectorAll('*')) if (e.shadowRoot) walk(e.shadowRoot);
-    };
-    walk(document);
-    for (const r of roots) out.push(...r.querySelectorAll('video,audio'));
-    return [...new Set(out)];
+  const quietly = (fn) => {
+    try {
+      return fn();
+    } catch {
+      return undefined; // never the page's problem
+    }
   };
+  const started = Date.now();
+  const age = () => Date.now() - started;
+
+  // ---- a page nobody looks at
+
+  // This page is on no screen, so the browser tells it that nothing is visible and stops drawing.
+  // Players that wait to be seen, or for the next drawn frame, would wait for ever.
+  quietly(() => {
+    Object.defineProperty(document, 'hidden', { get: () => false });
+    Object.defineProperty(document, 'visibilityState', { get: () => 'visible' });
+    document.hasFocus = () => true;
+  });
+  quietly(() => {
+    const raf = window.requestAnimationFrame.bind(window);
+    const caf = window.cancelAnimationFrame.bind(window);
+    const waiting = new Map();
+    let last = 0;
+    window.requestAnimationFrame = (fn) => {
+      const id = ++last;
+      const run = (t) => {
+        const w = waiting.get(id);
+        if (!w) return;
+        waiting.delete(id);
+        clearTimeout(w.timer);
+        caf(w.real);
+        fn(t);
+      };
+      const w = { timer: 0, real: 0 };
+      waiting.set(id, w);
+      w.timer = setTimeout(() => run(performance.now()), 100);
+      w.real = raf(run);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      const w = waiting.get(id);
+      if (!w) return;
+      waiting.delete(id);
+      clearTimeout(w.timer);
+      caf(w.real);
+    };
+  });
+  quietly(() => {
+    const Real = window.IntersectionObserver;
+    if (!Real) return;
+    // Only what a visitor would meet near the top: "seen" for everything would load forty videos.
+    const near = (r) => r.top < innerHeight * 2 && r.bottom > -innerHeight;
+    window.IntersectionObserver = class extends Real {
+      constructor(fn, options) {
+        let answered = false;
+        super((entries, self) => {
+          if (entries.some((e) => e.isIntersecting)) answered = true;
+          fn(entries, self);
+        }, options);
+        this.__say = (el) =>
+          setTimeout(() => {
+            if (answered || !el.isConnected) return;
+            const r = el.getBoundingClientRect();
+            if (near(r)) quietly(() => fn([{ target: el, isIntersecting: true, intersectionRatio: 1, boundingClientRect: r, intersectionRect: r, rootBounds: null, time: performance.now() }], this));
+          }, 400);
+      }
+      observe(el) {
+        super.observe(el);
+        this.__say(el);
+      }
+    };
+  });
+
+  // ---- players
+
+  const closed = [];
   // A closed shadow root cannot be found later, only noticed as it is made.
   const attach = Element.prototype.attachShadow;
   Element.prototype.attachShadow = function (init) {
     const root = attach.call(this, init);
-    if (init?.mode === 'closed') roots.push(root);
+    if (init?.mode === 'closed') closed.push(root);
     return root;
   };
+  const trees = () => {
+    const out = [document, ...closed];
+    for (let i = 0; i < out.length && out.length < 200; i++) for (const e of out[i].querySelectorAll('*')) if (e.shadowRoot) out.push(e.shadowRoot);
+    return out;
+  };
+  const all = (css) => trees().flatMap((t) => [...t.querySelectorAll(css)]);
+  const media = () => [...new Set(all('video,audio'))];
+
   // The page's own video is its largest one, near the top. The rest are previews of other videos,
   // and playing those only fetches forty wrong answers.
   const score = (v) => {
@@ -29,66 +103,176 @@
     return r.width * r.height * (r.top < innerHeight * 1.5 ? 1 : 0.1) + 1;
   };
   const mainOne = () => media().sort((a, b) => score(b) - score(a))[0];
-  const press = () => {
-    const v = mainOne();
-    if (v && v.paused && !v.ended) {
-      v.muted = true;
-      if (v.preload === 'none') v.preload = 'auto';
-      v.play().catch(() => {});
-    }
-  };
+
   // Nobody asked to hear it.
   const play = HTMLMediaElement.prototype.play;
   HTMLMediaElement.prototype.play = function () {
     this.muted = true;
     return play.apply(this, arguments);
   };
-  const visible = (r) => r.width > 23 && r.height > 23 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+  const playing = () => media().filter((v) => !v.paused && v.currentTime > 0).length;
+  const press = () => {
+    const v = mainOne();
+    if (!v || !v.paused || v.ended) return;
+    v.muted = true;
+    if (v.preload === 'none') v.preload = 'auto';
+    v.play().catch(() => {});
+  };
+
+  // ---- what to click
+
+  const PLAY = /\bplay\b|play[-_ ]?(button|btn|icon|overlay|video)|(button|btn|icon|video|big)[-_ ]?play|watch (now|video)/i;
+  const NOT = /playlist|playback|player-?settings|display|google-?play|app-?store|autoplay|replay|playing|share|download|subscribe|sign|log-?in/i;
+  // Ways out only. Agreeing to anything is the visitor's to do, not ours.
+  const OUT = /^(×|✕|✖|x|close|dismiss|no,? thanks|not now|maybe later|skip( ad)?|reject( all)?|decline( all)?|refuse|deny|only necessary|necessary only|continue without accepting|use necessary cookies only)$/i;
+  const tried = new WeakMap();
+  const words = (e) => [e.getAttribute?.('aria-label'), e.title, e.id, typeof e.className === 'string' ? e.className : e.className?.baseVal, e.dataset?.testid, e.children.length < 4 ? (e.textContent || '').slice(0, 40) : ''].filter(Boolean).join(' ');
+  const shown = (e) => {
+    const r = e.getBoundingClientRect();
+    if (r.width < 16 || r.height < 16) return false;
+    const s = getComputedStyle(e);
+    return s.visibility !== 'hidden' && s.display !== 'none' && s.pointerEvents !== 'none';
+  };
+  // A link that leaves the page is not a play button, whatever it says.
+  const leaves = (e) => {
+    const a = e.closest?.('a[href]');
+    if (!a || !/^https?:/.test(a.href)) return false;
+    return a.origin !== location.origin || a.pathname !== location.pathname;
+  };
+  // One of many alike is a list of other videos, and pressing it leads to one of them.
+  const listed = (e) => {
+    for (let at = e; at && at !== document.body; at = at.parentElement) {
+      const name = typeof at.className === 'string' ? at.className.trim() : '';
+      const twins = name && at.parentElement ? [...at.parentElement.children].filter((x) => x.className === at.className) : [];
+      if (twins.length > 2 && twins.filter((x) => x.querySelector('img,a[href]')).length > 2) return true;
+    }
+    return false;
+  };
+  const targets = () => {
+    const out = [];
+    const v = mainOne();
+    const m = v && score(v) > 20000 ? v.getBoundingClientRect() : null;
+    const onMain = (r) => m && r.left + r.width / 2 > m.left - 20 && r.left + r.width / 2 < m.right + 20 && r.top + r.height / 2 > m.top - 20 && r.top + r.height / 2 < m.bottom + 60;
+    const add = (e, rank) => {
+      if ((tried.get(e) || 0) > 1 || !shown(e) || leaves(e)) return;
+      const r = e.getBoundingClientRect();
+      if (r.top > innerHeight * 3) return;
+      // With a player on the page, only what lies on it can start it.
+      if (m && !onMain(r)) return;
+      if (!m && listed(e)) return;
+      out.push({ e, rank: rank + (tried.get(e) || 0) * 3, size: r.width * r.height, top: r.top });
+    };
+    for (const e of all('button,[role=button],[class*=play i],[id*=play i],[aria-label*=play i],[title*=play i],[data-testid*=play i]')) {
+      const says = words(e);
+      if (PLAY.test(says) && !NOT.test(says)) add(e, 0);
+    }
+    if (mainOne()) add(mainOne(), 1);
+    // A picture standing in for a player that is only made when it is pressed.
+    for (const e of all('[class*=video i],[class*=player i],[class*=poster i],[data-video-id],[data-video]')) {
+      const r = e.getBoundingClientRect();
+      if (r.width > innerWidth * 0.5 && r.height > 120 && r.height < innerHeight * 1.2 && !e.querySelector('video,iframe')) add(e, 2);
+    }
+    return out.sort((a, b) => a.rank - b.rank || b.size - a.size || a.top - b.top);
+  };
+
+  const click = (e) => {
+    const r = e.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, button: 0 };
+    // What is really on top gets it, as with a finger.
+    const hit = document.elementFromPoint(at.clientX, at.clientY);
+    const el = hit && (e.contains(hit) || hit.contains(e)) ? hit : e;
+    quietly(() => el.dispatchEvent(new PointerEvent('pointerdown', { ...at, pointerType: 'touch', isPrimary: true })));
+    quietly(() => el.dispatchEvent(new MouseEvent('mousedown', at)));
+    quietly(() => el.dispatchEvent(new PointerEvent('pointerup', { ...at, pointerType: 'touch', isPrimary: true })));
+    quietly(() => el.dispatchEvent(new MouseEvent('mouseup', at)));
+    quietly(() => el.click());
+  };
+
+  const clear = () => {
+    for (const e of all('button,[role=button],a:not([href]),a[href="#"],[class*=close i],[aria-label*=close i]').slice(0, 400)) {
+      const label = (e.getAttribute('aria-label') || e.textContent || '').trim();
+      if (tried.has(e) || label.length > 40 || !OUT.test(label) || !shown(e) || leaves(e)) continue;
+      const over = e.closest('[role=dialog],[aria-modal=true],[class*=modal i],[class*=popup i],[class*=overlay i],[class*=consent i],[class*=cookie i],[class*=banner i],[id*=consent i],[id*=cookie i]');
+      if (!over) continue;
+      tried.set(e, 9);
+      click(e);
+      return true;
+    }
+    return false;
+  };
+
+  // One move at a time, and only while nothing plays: what the last one did has to show first.
+  let moves = 0;
+  let home = '';
+  let lost = false;
+  let loadingSince = 0;
+  const drive = () => {
+    if (age() < 2500) return;
+    home ||= location.pathname;
+    // A press opened another video in the same page. Nothing seen from here on is what was asked for.
+    if (moves && location.pathname !== home) lost = true;
+    if (lost || playing() || moves > 9) return;
+    // Pressed and still loading. The same button pauses it again, so leave it a while.
+    if (media().some((v) => !v.paused)) {
+      loadingSince ||= Date.now();
+      if (Date.now() - loadingSince < 7000) return;
+    }
+    loadingSince = 0;
+    if (clear()) return void moves++;
+    const t = targets()[0];
+    if (!t) {
+      // Nothing yet: a visitor would scroll, and pages load more as they do.
+      if (window.top === window && moves < 4) scrollBy(0, innerHeight * 0.6), moves++;
+      return;
+    }
+    moves++;
+    tried.set(t.e, (tried.get(t.e) || 0) + 1);
+    const r = t.e.getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) t.e.scrollIntoView({ block: 'center' });
+    click(t.e);
+  };
+
+  // ---- the app's side
+
   const mid = (r) => [Math.round(Math.max(1, Math.min(innerWidth - 1, r.left + r.width / 2))), Math.round(Math.max(1, Math.min(innerHeight - 1, r.top + r.height / 2)))];
-  const PLAY = /\bplay\b|watch (now|video)|play[-_ ]?(button|btn|icon|overlay)|big-?play/i;
-  const NOT = /playlist|playback|player-?settings|display|google-?play|app-?store|autoplay/i;
+  const tapped = new WeakSet();
   window.__trawl = {
-    press,
-    playing: () => media().filter((v) => !v.paused && v.currentTime > 0).length,
+    playing,
     // The largest player's length, to tell the video from an ad or a preview.
     main: () => {
       const v = mainOne();
       return v ? { src: v.currentSrc || v.src || '', seconds: Number.isFinite(v.duration) ? v.duration : 0, count: media().length, area: score(v) } : null;
     },
+    // For the players that only believe a real finger: their frames cannot be reached from here,
+    // and a made-up click does not count as one.
     spots: () => {
-      const out = [];
-      const add = (e, rank) => {
+      const frames = all('iframe').filter((f) => !tapped.has(f) && f.getBoundingClientRect().width > 250 && shown(f));
+      frames.sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight);
+      const seen = [...targets().map((t) => t.e), ...frames].filter((e) => !tapped.has(e)).slice(0, 2);
+      return seen.map((e) => {
+        tapped.add(e);
         const r = e.getBoundingClientRect();
-        if (seen.has(e) || !visible(r)) return;
-        // A link that leaves the page is not a play button, whatever it says.
-        const a = e.closest('a[href]');
-        if (a && a.origin === location.origin && a.pathname !== location.pathname) return;
-        if (a && a.origin !== location.origin && /^https?:/.test(a.href)) return;
-        out.push({ e, rank, size: r.width * r.height, at: mid(r) });
-      };
-      for (const e of document.querySelectorAll('button,[role=button],[class*=play i],[id*=play i],[aria-label*=play i],[title*=play i]')) {
-        const says = [e.getAttribute('aria-label'), e.title, e.id, typeof e.className === 'string' ? e.className : '', e.tagName === 'BUTTON' ? e.textContent.slice(0, 40) : ''].join(' ');
-        if (PLAY.test(says) && !NOT.test(says)) add(e, 0);
-      }
-      if (mainOne()) add(mainOne(), 1);
-      for (const f of document.querySelectorAll('iframe')) if (f.getBoundingClientRect().width > 250) add(f, 2);
-      out.sort((a, b) => a.rank - b.rank || b.size - a.size);
-      return out.slice(0, 3).map((x) => (seen.add(x.e), x.at));
+        if (r.top < 0 || r.bottom > innerHeight) e.scrollIntoView({ block: 'center' });
+        return mid(e.getBoundingClientRect());
+      });
     },
+    about: () => {
+      const meta = (n) => document.querySelector(`meta[property="${n}"],meta[name="${n}"]`)?.content || '';
+      return { title: meta('og:title') || document.title, image: meta('og:image'), site: meta('og:site_name') };
+    },
+    lost: () => lost,
+    state: () => ({ moves, lost, media: media().length, frames: all('iframe').length, next: targets().slice(0, 3).map((t) => words(t.e).slice(0, 50)) }),
   };
   const tell = () => {
     // trawlPage: the app's ear, in every frame. Not there on a PC.
     if (!window.trawlPage) return;
     const m = window.__trawl.main();
-    if (m) window.trawlPage.postMessage(JSON.stringify({ ...m, playing: window.__trawl.playing(), href: location.href }));
-  };
-  window.__trawl.about = () => {
-    const meta = (n) => document.querySelector(`meta[property="${n}"],meta[name="${n}"]`)?.content || '';
-    return { title: meta('og:title') || document.title, image: meta('og:image'), site: meta('og:site_name') };
+    if (m || lost) window.trawlPage.postMessage(JSON.stringify({ ...m, playing: playing(), href: location.href, lost: lost && window.top === window }));
   };
   setInterval(() => {
-    press();
-    tell();
+    quietly(press);
+    quietly(tell);
   }, 1000);
-  document.addEventListener('DOMContentLoaded', press);
+  setInterval(() => quietly(drive), 1800);
+  document.addEventListener('DOMContentLoaded', () => quietly(press));
 })();
