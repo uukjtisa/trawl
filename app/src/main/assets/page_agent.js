@@ -111,7 +111,12 @@
     return play.apply(this, arguments);
   };
   const playing = () => media().filter((v) => !v.paused && v.currentTime > 0).length;
+  // A frame marked lazy waits for a scroll that may never come.
+  const wake = () => {
+    for (const f of all('iframe[loading=lazy]')) f.loading = 'eager';
+  };
   const press = () => {
+    quietly(wake);
     const v = mainOne();
     if (!v || !v.paused || v.ended) return;
     v.muted = true;

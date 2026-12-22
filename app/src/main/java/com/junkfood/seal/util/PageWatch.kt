@@ -3,13 +3,20 @@ package com.junkfood.seal.util
 // NEW FILE (Trawl project, 2026-12-22). Not inherited from upstream.
 
 import android.annotation.SuppressLint
+import android.app.Presentation
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
@@ -20,12 +27,14 @@ import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.junkfood.seal.App
+import com.junkfood.seal.BuildConfig
 import com.junkfood.seal.download.RetryPolicy
 import com.junkfood.seal.util.PageWatchRules.Found
 import com.junkfood.seal.util.PageWatchRules.Kind
 import com.junkfood.seal.util.PageWatchRules.Player
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -190,6 +199,7 @@ internal object PageWatch {
         private val hints = LinkedHashMap<String, Hint>()
         private val embeds = LinkedHashSet<String>()
         private var web: WebView? = null
+        private var stage: Stage? = null
         private var agent = ""
         private var player: Player? = null
         private var playingSince = 0L
@@ -204,7 +214,7 @@ internal object PageWatch {
         private var image: String? = null
 
         fun run(): Page? {
-            val script = App.context.assets.open("page_agent.js").bufferedReader().use { it.readText() }
+            val script = agentScript()
             main.post {
                 runCatching { open(script) }
                     .onFailure {
@@ -217,6 +227,7 @@ internal object PageWatch {
             main.post {
                 web?.stopLoading()
                 web?.loadUrl("about:blank")
+                stage?.close()
                 web?.destroy()
                 web = null
             }
@@ -228,7 +239,10 @@ internal object PageWatch {
 
         @SuppressLint("SetJavaScriptEnabled")
         private fun open(script: String) {
-            val view = WebView(App.context)
+            if (BuildConfig.DEBUG) WebView.setWebContentsDebuggingEnabled(true)
+            val screen = Stage.open()
+            stage = screen
+            val view = WebView(screen?.context ?: App.context)
             web = view
             view.settings.apply {
                 javaScriptEnabled = true
@@ -256,16 +270,18 @@ internal object PageWatch {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 WebViewCompat.addDocumentStartJavaScript(view, script, setOf("*"))
             }
-            // Never attached to a window: without a size of its own the page counts as hidden and
-            // its player does not start.
-            val metrics = App.context.resources.displayMetrics
-            val w = metrics.widthPixels.coerceAtMost(metrics.heightPixels)
-            val h = metrics.heightPixels.coerceAtLeast(metrics.widthPixels)
-            view.measure(
-                View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
-            )
-            view.layout(0, 0, w, h)
+            if (screen?.show(view) != true) {
+                // No screen of its own, so at least a size: a page of none does not start its player.
+                val metrics = App.context.resources.displayMetrics
+                val w = metrics.widthPixels.coerceAtMost(metrics.heightPixels)
+                val h = metrics.heightPixels.coerceAtLeast(metrics.widthPixels)
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY),
+                )
+                view.layout(0, 0, w, h)
+                TrawlLog.i("$TAG: no private screen, the page is not drawn")
+            }
             view.onResume()
             startedAt = SystemClock.elapsedRealtime()
             view.loadUrl(url)
@@ -406,7 +422,78 @@ internal object PageWatch {
         }
     }
 
-    /** Answers no to everything a page can put on the screen, since there is no screen. */
+    /** While developing, a copy pushed to the phone goes first, so a change needs no new build. */
+    private fun agentScript(): String {
+        if (BuildConfig.DEBUG) {
+            val pushed = File(App.context.getExternalFilesDir(null), "page_agent.js")
+            if (pushed.isFile) return pushed.readText()
+        }
+        return App.context.assets.open("page_agent.js").bufferedReader().use { it.readText() }
+    }
+
+    /**
+     * A screen of the page's own, that nobody sees.
+     *
+     * A page on no screen is never drawn, and the engine tells it that nothing in it is visible.
+     * Players that load once scrolled to then never load, and no script can fake that for a frame
+     * from another site. A private virtual display makes it true: the page is on a screen, and what
+     * is drawn there is thrown away.
+     */
+    private class Stage(
+        private val pixels: ImageReader,
+        private val display: VirtualDisplay,
+        private val window: Presentation,
+    ) {
+        val context: Context
+            get() = window.context
+
+        fun show(view: View): Boolean =
+            runCatching {
+                    window.setContentView(view)
+                    window.show()
+                    true
+                }
+                .onFailure { TrawlLog.w("$TAG: private screen refused - ${it.message}") }
+                .getOrDefault(false)
+
+        fun close() {
+            runCatching { window.dismiss() }
+            runCatching { display.release() }
+            runCatching { pixels.close() }
+        }
+
+        companion object {
+            // A phone's proportions, 411 by 891 dp, at a density that is cheap to draw.
+            private const val WIDTH = 540
+            private const val HEIGHT = 1170
+            private const val DPI = 210
+
+            fun open(): Stage? =
+                runCatching {
+                        val app = App.context
+                        val pixels = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2)
+                        // Emptied as it fills, or drawing stops after the second frame.
+                        pixels.setOnImageAvailableListener(
+                            { runCatching { it.acquireLatestImage()?.close() } },
+                            Handler(Looper.getMainLooper()),
+                        )
+                        val display =
+                            app.getSystemService(DisplayManager::class.java)
+                                .createVirtualDisplay("trawl-page", WIDTH, HEIGHT, DPI, pixels.surface, 0)
+                        val window = Presentation(app, display.display)
+                        // It must never take the keyboard or the back button from what is in use.
+                        window.window?.addFlags(
+                            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                                WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
+                        )
+                        Stage(pixels, display, window)
+                    }
+                    .onFailure { TrawlLog.w("$TAG: no private screen - ${it.message}") }
+                    .getOrNull()
+        }
+    }
+
+    /** Answers no to everything a page can put on the screen, since nobody sees that screen. */
     private object Quiet : WebChromeClient() {
         override fun onCreateWindow(v: WebView, dialog: Boolean, gesture: Boolean, result: android.os.Message) = false
 
