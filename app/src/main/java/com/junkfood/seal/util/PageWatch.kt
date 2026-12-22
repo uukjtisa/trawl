@@ -52,7 +52,10 @@ import java.util.concurrent.TimeUnit
 internal object PageWatch {
     private const val TAG = "PageWatch"
     private const val ID = "page-"
+    private const val EMBED = "pg-embed"
     private const val LONGEST_MS = 30_000L
+    /** The first page after a start also waits for the browser engine itself. */
+    private const val START_MS = 20_000L
     private const val TAP_AFTER_MS = 4_000L
     private const val TAP_EVERY_MS = 2_500L
     private const val MOST_TAPS = 6
@@ -149,7 +152,7 @@ internal object PageWatch {
             frame,
             Kind.FILE,
             mapOf("Referer" to referer),
-            variants = listOf(PageVariant("pg-embed", frame, 0, 0L)),
+            variants = listOf(PageVariant(EMBED, frame, 0, 0L)),
         )
 
     private fun prove(hint: Hint): Found? {
@@ -173,13 +176,27 @@ internal object PageWatch {
                 if (inside.isNotEmpty() && !PageWatchRules.canSave(inside)) return null
                 inside
             }
+        // Some hosts refuse yt-dlp for this one file and nothing else (Dailymotion). It has already
+        // been read here, so yt-dlp gets a copy, and only fetches the video itself.
+        val source = if (master) saved(hint.url, text) ?: hint.url else hint.url
         return Found(
             hint.url, hint.kind, hint.headers,
             seconds = PageWatchRules.seconds(timed),
-            variants = PageWatchRules.variants(text, hint.url),
+            variants = PageWatchRules.variants(text, source),
             master = master || "<MPD" in text,
         )
     }
+
+    private fun saved(url: String, playlist: String): String? =
+        runCatching {
+                val folder = File(App.context.cacheDir, "playlists").apply { mkdirs() }
+                val old = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+                folder.listFiles().orEmpty().filter { it.lastModified() < old }.forEach { it.delete() }
+                val file = File(folder, Integer.toHexString(url.hashCode()) + ".m3u8")
+                file.writeText(PageWatchRules.standalone(playlist, url))
+                "file://" + file.absolutePath
+            }
+            .getOrNull()
 
     private fun join(base: String, ref: String): String? =
         runCatching { URI(base).resolve(ref).toString() }.getOrNull()
@@ -188,7 +205,8 @@ internal object PageWatch {
         val host = DirectFileCdn.hostOf(page.url).removePrefix("www.")
         return PageMedia(
             id = ID + Integer.toHexString(page.url.hashCode()),
-            title = page.title.replace(Regex("""[/\\:*?"<>|\r\n\t]"""), "_").trim().take(90).ifBlank { host },
+            // A player from elsewhere knows the video's own name; the page around it may be a list.
+            title = if (found.variants.first().label == EMBED) "" else page.title.replace(Regex("""[/\\:*?"<>|\r\n\t]"""), "_").trim().take(90).ifBlank { host },
             uploader = host,
             thumbnail = page.image,
             headers = found.headers,
@@ -213,6 +231,7 @@ internal object PageWatch {
         private var lastTap = 0L
         private var taps = 0
         private var opened = false
+        private var arrived = false
 
         /** The page is showing something else than what was asked for: none of it counts. */
         @Volatile private var lost = false
@@ -228,7 +247,7 @@ internal object PageWatch {
                         done.countDown()
                     }
             }
-            done.await(LONGEST_MS + 5_000L, TimeUnit.MILLISECONDS)
+            done.await(LONGEST_MS + START_MS + 5_000L, TimeUnit.MILLISECONDS)
             done.countDown()
             main.post {
                 web?.stopLoading()
@@ -334,7 +353,8 @@ internal object PageWatch {
                         synchronized(hints) { embeds.any(PageWatchRules::isYouTube) } &&
                             (player?.frame?.let(PageWatchRules::isYouTube) ?: (now - startedAt > TUBE_MS))
                     val settled = tube || got && playingSince > 0 && now - playingSince > SETTLED_MS
-                    if (settled || now - startedAt > LONGEST_MS) return finish(view)
+                    val limit = if (arrived) LONGEST_MS else START_MS
+                    if (settled || now - startedAt > limit) return finish(view)
                     if (
                         playingSince == 0L &&
                             taps < MOST_TAPS &&
@@ -413,6 +433,10 @@ internal object PageWatch {
             }
 
             override fun onPageStarted(view: WebView, started: String, favicon: Bitmap?) {
+                if (!arrived) {
+                    arrived = true
+                    startedAt = SystemClock.elapsedRealtime()
+                }
                 if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
                     view.evaluateJavascript(script, null)
             }

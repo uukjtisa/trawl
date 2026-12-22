@@ -462,7 +462,7 @@ object DownloadUtil {
                     it.copy(
                         originalUrl = url,
                         webpageUrl = url,
-                        title = page.title,
+                        title = page.title.ifBlank { it.title },
                         uploader = page.uploader.ifBlank { it.uploader.orEmpty() },
                         thumbnail = page.thumbnail ?: it.thumbnail,
                         extractorKey = TRAWL_DIRECT,
@@ -1150,6 +1150,8 @@ object DownloadUtil {
     }
 
     private fun YoutubeDLRequest.applySiteWorkarounds(url: String): YoutubeDLRequest = apply {
+        // Only ever a playlist PageWatch wrote. A link that was pasted or shared starts with http.
+        if (url.startsWith("file://" + App.context.cacheDir.absolutePath)) addOption("--enable-file-urls")
         if (url.contains("tiktok.", ignoreCase = true)) {
             addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-useast2a.tiktokv.com")
         }

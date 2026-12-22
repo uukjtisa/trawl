@@ -71,6 +71,15 @@ class PageWatchRulesTest {
     }
 
     @Test
+    fun `a playlist still works after it is copied`() {
+        val text = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"a/sound.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\n../low.m3u8?t=1\nhttps://b/hi.m3u8\n"
+        assertEquals(
+            "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"https://h/v/x/a/sound.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://h/v/low.m3u8?t=1\nhttps://b/hi.m3u8\n",
+            PageWatchRules.standalone(text, "https://h/v/x/master.m3u8?sec=1"),
+        )
+    }
+
+    @Test
     fun `among many videos, the page's own is chosen`() {
         val own = file("own")
         assertEquals(own, PageWatchRules.pick(listOf(list("other", 99.0, 1080, true), own), player("https://cdn/own.mp4?t=2", 50.0)))

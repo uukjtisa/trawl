@@ -100,6 +100,21 @@ internal object PageWatchRules {
             .dropWhile { !it.startsWith("#EXT-X-STREAM-INF") }
             .firstOrNull { it.isNotEmpty() && !it.startsWith("#") }
 
+    private val URI_IN_TAG = Regex("""URI="([^"]+)"""")
+
+    /** The same playlist with every address written out in full, so that it works from anywhere. */
+    fun standalone(playlist: String, base: String): String {
+        fun full(ref: String) = runCatching { java.net.URI(base).resolve(ref).toString() }.getOrDefault(ref)
+        return playlist.lineSequence().joinToString("\n") { raw ->
+            val line = raw.trim()
+            when {
+                line.isEmpty() -> line
+                line.startsWith("#") -> URI_IN_TAG.replace(line) { "URI=\"${full(it.groupValues[1])}\"" }
+                else -> full(line)
+            }
+        }
+    }
+
     /** Protected video cannot be saved, and a live one never ends. */
     fun canSave(text: String): Boolean =
         when {
