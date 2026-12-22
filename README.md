@@ -193,6 +193,8 @@ step to the Kotlin function that implements it, so the two cannot quietly drift 
 - **A live trace** of which route is being tried while a link resolves, and what each one answered.
 - **A floating window** that survives leaving the app: progress, pause, retry, a link field, and one
   tap to retry everything that failed.
+- **Paste and go.** Set the floating window to Video or Audio and a pasted link downloads with no
+  dialog.
 - **A links history** you can filter by site and type and sort by date, size or name.
 - **Playlist files.** Open an M3U8 and Trawl downloads its songs.
 - **Works with [Filet](https://github.com/uukjtisa/filet).** With my file manager installed, a

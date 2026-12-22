@@ -1,6 +1,6 @@
 # Status
 
-What works, what is half-built, and what is missing on purpose. Written at v0.1.0, current for v0.2.2.
+What works, what is half-built, and what is missing on purpose. Written at v0.1.0, current for v0.2.3.
 
 I keep this file because a feature list without one is a wish list. Everything below is checked
 against the code, not remembered.
