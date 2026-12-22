@@ -73,7 +73,7 @@ claim in the app instead of taking this file's word for it.
   <img src="docs/screenshots/history.jpg" width="31%" alt="Links history">
 </p>
 <p align="center">
-  <img src="docs/screenshots/configure.jpg" width="31%" alt="Configure before download">
+  <img src="docs/screenshots/sites.jpg" width="31%" alt="A switch for every direct site">
   <img src="docs/screenshots/formats.jpg" width="31%" alt="Format selection">
   <img src="docs/screenshots/float.jpg" width="31%" alt="Floating window">
 </p>

@@ -251,6 +251,13 @@ import androidx.compose.ui.unit.sp
  */
 private val TrawlFastQualities = listOf("1080p", "720p", "Audio")
 
+/**
+ * The battery question was answered with Skip. Outside the page, because Home is built anew every
+ * time somebody comes back to it, and the dialog used to return after every other screen. It asks
+ * again the next time the app starts.
+ */
+private var batteryPromptSkipped = false
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewHomePage(
@@ -341,7 +348,7 @@ fun NewHomePage(
     var isBatteryOptimizationDisabled by remember {
         mutableStateOf(BatteryUtil.isIgnoringBatteryOptimizations(context))
     }
-    val shouldPromptBatteryDialog = { !isBatteryOptimizationDisabled }
+    val shouldPromptBatteryDialog = { !isBatteryOptimizationDisabled && !batteryPromptSkipped }
 
     LaunchedEffect(lifecycleRefreshTrigger) {
         isBatteryOptimizationDisabled = BatteryUtil.isIgnoringBatteryOptimizations(context)
@@ -400,17 +407,8 @@ fun NewHomePage(
         }
     }
 
-    // Re-prompt on every app resume, even when isBatteryOptimizationDisabled's VALUE hasn't
-    // changed. NOTE: the effect above only fires when hasNotificationPermission or
-    // isBatteryOptimizationDisabled actually CHANGE VALUE — if battery optimization was already
-    // restricted before this resume and is STILL restricted after it (the common case: the user
-    // dismissed the dialog without touching the setting), the boolean is identical and that
-    // effect does not re-run. That silently broke the requirement that this dialog show every
-    // single time the app is opened/resumed for as long as the setting is wrong — it only
-    // actually resurfaced after a full process restart (which resets permissionsChecked), not on
-    // a simple background→foreground resume. Keying directly on lifecycleRefreshTrigger (which
-    // increments on every ON_RESUME, regardless of whether the derived booleans changed) closes
-    // that gap.
+    // Ask again on resume while the setting is still wrong, unless it was skipped. Keyed on the
+    // trigger, not on the setting's value: coming back without having changed it must count too.
     LaunchedEffect(lifecycleRefreshTrigger) {
         if (permissionsChecked &&
             !showNotificationPermissionDialog &&
@@ -695,12 +693,12 @@ fun NewHomePage(
         )
     }
     
-    // Battery Optimization Dialog — no dismissal state is persisted, so this simply hides for
-    // the current screen visit. It will show again on the next app open/resume as long as
-    // battery optimization is still not disabled (see shouldPromptBatteryDialog above).
+    // Battery Optimization Dialog. Skipping it lasts until the app is next started; nothing is
+    // saved, so it asks again then for as long as the setting is wrong.
     if (showBatteryOptimizationDialog) {
         AlertDialog(
             onDismissRequest = {
+                batteryPromptSkipped = true
                 showBatteryOptimizationDialog = false
             },
             icon = { 
@@ -759,6 +757,7 @@ fun NewHomePage(
             dismissButton = {
                 TextButton(
                     onClick = {
+                        batteryPromptSkipped = true
                         showBatteryOptimizationDialog = false
                     }
                 ) {
