@@ -445,6 +445,9 @@ fun TrawlSectionHead(
      */
     secondaryActionLabel: String? = null,
     onSecondaryAction: (() -> Unit)? = null,
+    /** Drawn first and in the primary colour: something in the list below needs the person. */
+    urgentActionLabel: String? = null,
+    onUrgentAction: (() -> Unit)? = null,
 ) {
     Row(
         modifier = modifier.fillMaxWidth().padding(start = 2.dp, end = 2.dp, top = 6.dp),
@@ -459,6 +462,14 @@ fun TrawlSectionHead(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (urgentActionLabel != null && onUrgentAction != null) {
+                Text(
+                    text = urgentActionLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.clickable(onClick = onUrgentAction).padding(4.dp),
+                )
+            }
             if (secondaryActionLabel != null && onSecondaryAction != null) {
                 Text(
                     text = secondaryActionLabel,

@@ -38,7 +38,6 @@ val LocalDynamicColorSwitch = compositionLocalOf { false }
 val LocalPaletteStyleIndex = compositionLocalOf { 0 }
 val LocalGradientDarkMode = compositionLocalOf { false }
 /** Whether the inherited palette is offered in the picker. See PreferenceUtil. */
-val LocalShowSealTheme = compositionLocalOf { true }
 
 /** Home screen preferences, published so components need no parameter threading. */
 val LocalHeaderWordmark = compositionLocalOf { true }
@@ -84,7 +83,6 @@ fun SettingsProvider(windowWidthSizeClass: WindowWidthSizeClass, content: @Compo
             LocalGradientDarkMode provides isGradientDarkModeEnabled,
             LocalTrawlTheme provides trawlTheme,
             LocalTrawlTokens provides trawlTheme.tokens(),
-            LocalShowSealTheme provides showSealTheme,
             LocalGlassLevel provides glassLevel,
             LocalMotionLevel provides motionLevel,
             LocalDownloadFx provides downloadFx,

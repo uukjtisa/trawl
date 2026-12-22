@@ -135,6 +135,54 @@ object BatteryUtil {
         return false
     }
 
+    /**
+     * What this phone's maker needs beyond Android's own battery setting, or none.
+     *
+     * Android can only report its own whitelist. Huawei, Xiaomi, Oppo and Vivo keep a second list
+     * that closes apps out of sight, and no app can read it, so the steps are shown once rather
+     * than checked.
+     */
+    fun keepAliveSteps(): List<Int> =
+        when (getManufacturer()) {
+            Manufacturer.HUAWEI ->
+                listOf(R.string.keep_huawei_1, R.string.keep_huawei_2, R.string.keep_huawei_3)
+            Manufacturer.XIAOMI -> listOf(R.string.keep_xiaomi_1, R.string.keep_xiaomi_2)
+            Manufacturer.OPPO,
+            Manufacturer.REALME -> listOf(R.string.keep_oppo_1, R.string.keep_oppo_2)
+            Manufacturer.VIVO -> listOf(R.string.keep_vivo_1, R.string.keep_vivo_2)
+            else -> emptyList()
+        }
+
+    /**
+     * Opens the maker's own screen, or the nearest one it lets another app open.
+     *
+     * Huawei guards its App launch page, so there the maker's app opens at its front page, which
+     * is where the first step starts.
+     */
+    fun openKeepAliveSettings(context: Context): Boolean {
+        val pkg = context.packageName
+        val pages = buildList {
+            when (getManufacturer()) {
+                Manufacturer.OPPO, Manufacturer.REALME -> tryOppoBatteryIntent(context, pkg)
+                Manufacturer.XIAOMI -> tryXiaomiBatteryIntent(context, pkg)
+                Manufacturer.VIVO -> tryVivoBatteryIntent(context, pkg)
+                Manufacturer.HUAWEI -> tryHuaweiBatteryIntent(context, pkg)
+                else -> null
+            }?.let(::add)
+            listOf("com.huawei.systemmanager", "com.miui.securitycenter", "com.iqoo.secure")
+                .firstNotNullOfOrNull { context.packageManager.getLaunchIntentForPackage(it) }
+                ?.let(::add)
+            add(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:$pkg"))
+            )
+        }
+        return pages.any { page ->
+            runCatching { context.startActivity(page.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                .isSuccess
+        }
+    }
+
     private fun tryOppoBatteryIntent(context: Context, pkg: String): Intent? {
         val colorosSettings = Intent().apply {
             setClassName(

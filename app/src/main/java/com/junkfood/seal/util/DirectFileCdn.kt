@@ -38,6 +38,7 @@ package com.junkfood.seal.util
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.ResponseBody
 
 private const val TAG = "DirectFileCdn"
 
@@ -89,6 +90,9 @@ internal const val MAX_HOPS = 6
 
 /** Enough for the longest signature plus an ISO box header. */
 private const val SNIFF_BYTES = 32
+
+/** Far past where any player page names its file. */
+private const val MAX_HTML_BYTES = 3 * 1024 * 1024
 
 private const val BROWSER_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
@@ -210,8 +214,26 @@ object DirectFileCdn {
 
     // ---------------------------------------------------------------- the network stages
 
-    private fun headers(): Map<String, String> =
-        mapOf("User-Agent" to BROWSER_UA, "Accept" to "*/*")
+    /**
+     * [referer] is the page that pointed at the file. Hosts that block hotlinks answer 403 without
+     * it, to us and later to yt-dlp, so it travels with the result.
+     */
+    private fun headers(url: String, referer: String?): Map<String, String> = buildMap {
+        put("User-Agent", BROWSER_UA)
+        put("Accept", "*/*")
+        referer?.let { put("Referer", it) }
+        UserCookies.headerFor(url).takeIf { it.isNotBlank() }?.let { put("Cookie", it) }
+    }
+
+    private fun originOf(url: String): String? =
+        Regex("""^https?://[^/?#]+""", RegexOption.IGNORE_CASE).find(url)?.value?.plus("/")
+
+    /** The first [limit] bytes at most. A server may ignore Range and send the whole film. */
+    private fun ResponseBody.head(limit: Int): ByteArray {
+        val source = source()
+        source.request(limit.toLong())
+        return source.buffer.readByteArray(minOf(limit.toLong(), source.buffer.size))
+    }
 
     /**
      * Walk the chain to whatever it actually ends at.
@@ -219,18 +241,19 @@ object DirectFileCdn {
      * Returns the terminal URL, or null when the chain loops, runs long, breaks, or ends somewhere
      * that is not media and carries no onward pointer.
      */
-    private fun walk(start: String): String? {
+    private fun walk(start: String): Hop.Terminal? {
         var url = start
+        var referer: String? = null
         val seen = linkedSetOf<String>()
 
         repeat(MAX_HOPS + 1) {
-            if (!seen.add(url)) {
+            if (!seen.add("$url $referer")) {
                 TrawlLog.i("$TAG: redirect loop at $url")
                 return null
             }
             val req =
                 Request.Builder().url(url).header("Range", "bytes=0-4095").apply {
-                    headers().forEach { (k, v) -> header(k, v) }
+                    headers(url, referer).forEach { (k, v) -> header(k, v) }
                 }
             val outcome =
                 runCatching {
@@ -239,22 +262,25 @@ object DirectFileCdn {
                             when {
                                 r.code in 300..399 -> {
                                     val loc = r.header("Location") ?: return@use null
-                                    Hop.Redirect(absolutise(loc, url))
+                                    Hop.Redirect(absolutise(loc, url), referer)
                                 }
+                                // Hotlink protection: ask once more as if from the host's own page.
+                                (r.code == 401 || r.code == 403) && referer == null ->
+                                    Hop.Redirect(url, originOf(url))
                                 !r.isSuccessful -> {
                                     TrawlLog.i("$TAG: $url returned HTTP ${r.code}")
                                     null
                                 }
                                 ctype?.startsWith("text/html", true) == true -> {
-                                    val body = r.body?.string().orEmpty()
+                                    val body = r.body?.head(MAX_HTML_BYTES)?.decodeToString().orEmpty()
                                     val onward =
                                         htmlRedirectTarget(body, url) ?: playerPageMedia(body, url)
                                     if (onward == null) {
                                         TrawlLog.i("$TAG: $url is HTML carrying no media and no redirect")
                                         null
-                                    } else Hop.Redirect(onward)
+                                    } else Hop.Redirect(onward, url)
                                 }
-                                looksLikeMedia(ctype) -> Hop.Terminal(url)
+                                looksLikeMedia(ctype) -> Hop.Terminal(url, referer)
                                 else -> {
                                     TrawlLog.i("$TAG: $url served $ctype, which is not media")
                                     null
@@ -268,8 +294,11 @@ object DirectFileCdn {
                     } ?: return null
 
             when (outcome) {
-                is Hop.Terminal -> return outcome.url
-                is Hop.Redirect -> url = outcome.url
+                is Hop.Terminal -> return outcome
+                is Hop.Redirect -> {
+                    url = outcome.url
+                    referer = outcome.referer
+                }
             }
         }
         TrawlLog.i("$TAG: gave up after $MAX_HOPS hops from $start")
@@ -277,8 +306,8 @@ object DirectFileCdn {
     }
 
     private sealed interface Hop {
-        data class Redirect(val url: String) : Hop
-        data class Terminal(val url: String) : Hop
+        data class Redirect(val url: String, val referer: String?) : Hop
+        data class Terminal(val url: String, val referer: String?) : Hop
     }
 
     /**
@@ -287,13 +316,13 @@ object DirectFileCdn {
      * Returns the container name and the total size, or null. A server that claims `video/mp4` and
      * serves an HTML error page fails here, which is the entire reason this stage exists.
      */
-    private fun verify(url: String): Pair<String, Long>? {
+    private fun verify(url: String, referer: String?): Pair<String, Long>? {
         val b = Request.Builder().url(url).header("Range", "bytes=0-${SNIFF_BYTES - 1}")
-        headers().forEach { (k, v) -> b.header(k, v) }
+        headers(url, referer).forEach { (k, v) -> b.header(k, v) }
         return runCatching {
                 client.newCall(b.build()).execute().use { r ->
                     if (r.code != 200 && r.code != 206) return@use null
-                    val head = r.body?.bytes() ?: return@use null
+                    val head = r.body?.head(SNIFF_BYTES) ?: return@use null
                     val container = containerOf(head) ?: return@use null
                     val total =
                         r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
@@ -313,8 +342,8 @@ object DirectFileCdn {
     fun resolve(url: String): PageMedia? {
         if (!isDirectCandidate(url)) return null
 
-        val terminal = walk(url) ?: return null
-        val (container, size) = verify(terminal) ?: run {
+        val (terminal, referer) = walk(url) ?: return null
+        val (container, size) = verify(terminal, referer) ?: run {
             TrawlLog.i("$TAG: $terminal did not begin with a container signature, refusing it")
             return null
         }
@@ -327,8 +356,8 @@ object DirectFileCdn {
             id = title.ifBlank { "direct" },
             title = title.ifBlank { "download" },
             uploader = hostOf(terminal),
-            thumbnail = null,
-            headers = headers(),
+            thumbnail = RemoteFrame.of(terminal, headers(terminal, referer)),
+            headers = headers(terminal, referer),
             variants =
                 listOf(
                     PageVariant(

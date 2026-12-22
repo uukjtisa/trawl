@@ -136,6 +136,8 @@ object BubbleTasks {
         val merged = LinkedHashMap<String, BubbleTask>()
         _tasks.value.forEach { merged[it.id] = it }
         list.forEach { incoming ->
+            // A cleared row that is being retried is work again, so it comes back.
+            if (!incoming.settled) dismissed -= incoming.id
             if (incoming.id in dismissed) return@forEach
             val previous = merged[incoming.id]
             // Stamp the moment a row settles, once. Re-stamping on every publish would keep

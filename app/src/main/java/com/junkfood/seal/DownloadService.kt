@@ -1,5 +1,8 @@
 package com.junkfood.seal
 
+// Modified by the Trawl project on 2026-12-22 (GPL-3.0 section 5(a)).
+// Changes: whether the service is in the foreground is readable by DownloadKeepAlive.
+
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.PendingIntent
 import android.app.Service
@@ -16,8 +19,12 @@ private const val TAG = "DownloadService"
 /** This `Service` does nothing */
 class DownloadService : Service() {
 
-    /** True once [startForeground] has actually succeeded — false if it was blocked. */
-    @Volatile private var isForegroundActive = false
+    companion object {
+        /** True while [startForeground] holds for the live service — false if it was blocked. */
+        @Volatile
+        var isForeground = false
+            private set
+    }
 
     override fun onBind(intent: Intent): IBinder {
         attemptPromoteToForeground()
@@ -37,7 +44,9 @@ class DownloadService : Service() {
      * empty service with a null intent would only put up a notification for work that is gone.
      */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        attemptPromoteToForeground()
+        // Always answered, even when already in front: a start that is owed a startForeground()
+        // and does not get one ends the process.
+        attemptPromoteToForeground(force = true)
         return START_NOT_STICKY
     }
 
@@ -61,8 +70,8 @@ class DownloadService : Service() {
      * once the app becomes visible, to upgrade the still-bound service to a proper foreground
      * service (with its notification) as soon as it's allowed.
      */
-    private fun attemptPromoteToForeground() {
-        if (isForegroundActive) return
+    private fun attemptPromoteToForeground(force: Boolean = false) {
+        if (isForeground && !force) return
         val pendingIntent: PendingIntent =
             Intent(this, MainActivity::class.java).let { notificationIntent ->
                 PendingIntent.getActivity(this, 0, notificationIntent, PendingIntent.FLAG_IMMUTABLE)
@@ -70,7 +79,7 @@ class DownloadService : Service() {
         val notification = NotificationUtil.makeServiceNotification(pendingIntent)
         try {
             startForeground(SERVICE_NOTIFICATION_ID, notification)
-            isForegroundActive = true
+            isForeground = true
         } catch (e: Exception) {
             val isBgStartRestriction =
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
@@ -103,8 +112,14 @@ class DownloadService : Service() {
         } else {
             stopForeground(true)
         }
+        isForeground = false
         stopSelf()
         return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        isForeground = false
+        super.onDestroy()
     }
 
     inner class DownloadServiceBinder : Binder() {

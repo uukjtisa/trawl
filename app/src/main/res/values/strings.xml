@@ -485,8 +485,8 @@
     <string name="issue_tracker_hint">Encountered an error? Before reporting a new issue, please search our issue tracker. Many common problems have already been addressed and documented there.</string>
     
     <!-- Trawl Extras -->
-    <string name="sealplus_extras">Trawl Extras</string>
-    <string name="sealplus_extras_desc">Premium features and advanced settings</string>
+    <string name="trawl_extras">Trawl Extras</string>
+    <string name="trawl_extras_desc">Premium features and advanced settings</string>
     <string name="format_selection_layout">Format Selection Layout</string>
     <string name="format_list_view_title">Enable list view</string>
     <string name="format_list_view_desc">Switch from grid cards to a compact list layout in the format selection page</string>
@@ -568,8 +568,7 @@
     <string name="timeout_minutes">%d minutes</string>
     
     <!-- Lock Screen strings -->
-    <string name="seal_plus" translatable="false">Trawl</string>
-    <string name="unlock_seal_plus">Unlock Trawl</string>
+    <string name="unlock_trawl">Unlock Trawl</string>
     <string name="enter_pin_to_unlock">Enter PIN to unlock</string>
     <string name="biometric_prompt_subtitle">Authenticate to access Trawl</string>
     <string name="biometric_prompt_description">Use your fingerprint or face to unlock</string>
@@ -624,10 +623,10 @@
     
     <!-- Download Control strings -->
     <string name="download_control">Download Control</string>
-    <string name="max_concurrent_downloads">Concurrent Downloads</string>
+    <string name="max_concurrent_downloads">Downloads at once</string>
     <string name="concurrent_downloads_desc">Maximum: %d downloads at once</string>
     <string name="unlimited_concurrent">Unlimited simultaneous downloads</string>
-    <string name="aria2c_connections">Aria2c Connections</string>
+    <string name="aria2c_connections">Connections per download</string>
     <string name="aria2c_connections_desc">%d connections per download</string>
     
     <string name="support_us">Support Us ✨</string>
@@ -756,8 +755,6 @@
     <!-- Trawl appearance -->
     <string name="theme">Theme</string>
     <string name="theme_desc">Ember is the default.</string>
-    <string name="show_seal_theme">Show Seal + theme</string>
-    <string name="show_seal_theme_desc">Keeps the inherited purple gradient theme selectable for comparison. Off removes it from the list entirely.</string>
     <string name="theme_light_mode_note">Trawl\'s palettes apply in dark mode.</string>
     <string name="glass_surfaces">Glass surfaces</string>
     <string name="glass_surfaces_desc">Frosted chrome on the bar, URL field and tool strip. Off by default — the blur behind it needs Android 12 or newer.</string>
@@ -805,12 +802,9 @@
     <string name="github">GitHub</string>
     <string name="built_by">Built by</string>
     <string name="built_on">Built on</string>
-    <string name="signature_subtitle">github.com/uukjtisa · Philippines</string>
     <string name="licence">Licence</string>
     <string name="licence_gpl3">GNU General Public License v3.0</string>
     <string name="and_contributors">&amp; contributors</string>
-    <string name="credit_seal">The original app — architecture, Compose UI and the yt-dlp integration.</string>
-    <string name="credit_seal_plus">Carried it forward when the original went quiet: current SDK, Kotlin and yt-dlp.</string>
     <string name="credit_ytdlp">The extractors that do the genuinely hard part.</string>
     <string name="fork_notice">Trawl is a fork, not an official build of either. Licensed GPL-3.0 like its upstreams — source available, modifications marked.</string>
     <string name="intro_tagline">hauls it up</string>
@@ -883,5 +877,75 @@
     <string name="rung_mid_high">Mid, leaning high</string>
     <string name="rung_mid_low">Mid, leaning low</string>
     <string name="rung_lowest">Smallest</string>
+    <string name="retry_all_failed">Retry all (%1$d)</string>
+    <string name="bubble_retry_failed">Retry failed (%1$d)</string>
+    <string name="picture">Picture</string>
+    <string name="filter_site">Site</string>
+    <string name="filter_type">Type</string>
+    <string name="sort_newest">Newest</string>
+    <string name="sort_oldest">Oldest</string>
+    <string name="sort_largest">Largest</string>
+    <string name="sort_name">Name</string>
+    <string name="keep_alive_title">Let Trawl finish downloads in the background</string>
+    <string name="not_now">Not now</string>
+    <string name="dont_show_again">Don\'t show again</string>
+    <string name="keep_huawei_1">Open Phone Manager, then App launch.</string>
+    <string name="keep_huawei_2">Find Trawl and turn off Manage automatically.</string>
+    <string name="keep_huawei_3">Leave all three switches on.</string>
+    <string name="keep_xiaomi_1">Turn on Autostart for Trawl.</string>
+    <string name="keep_xiaomi_2">Set its battery saver to No restrictions.</string>
+    <string name="keep_oppo_1">Allow auto launch for Trawl.</string>
+    <string name="keep_oppo_2">Allow background activity in its battery settings.</string>
+    <string name="keep_vivo_1">Turn on Autostart for Trawl.</string>
+    <string name="keep_vivo_2">Allow high background power use.</string>
+    <string name="reddot_title">Try RedDot</string>
+    <string name="reddot_text">It catches videos Trawl can\'t. It runs in Chrome, Edge, Brave and other Chromium browsers.</string>
+    <string name="reddot_action">Get RedDot</string>
+    <string name="direct_sites">Direct sites</string>
+    <string name="direct_sites_desc">%1$d sites Trawl reads by itself, one switch each</string>
+    <string name="direct_sites_info">Trawl reads these sites itself first. If that does not work, or the switch is off, yt-dlp takes over.</string>
+    <string name="custom_number">Custom</string>
+    <string name="post_pick_title">Pick what to save</string>
+    <string name="select_none">Select none</string>
+    <string name="post_save_song">Also save the song</string>
+    <string name="post_as_files">Files in a folder</string>
+    <string name="post_as_slideshow">Slideshow video</string>
+    <string name="selected">Selected</string>
+    <string name="save_as_audio">Save as audio</string>
+    <string name="save_audio">Save audio</string>
+    <string name="save_audio_started">Saving the audio</string>
+    <string name="audio_original">M4A</string>
+    <string name="audio_bitrate">Bitrate (kbps)</string>
+    <string name="audio_source_bitrate">The video\'s sound is %1$d kbps. M4A keeps it untouched.</string>
+    <string name="trace_trying">reading the link</string>
+    <string name="trace_ok">found it</string>
+    <string name="trace_nothing">no result</string>
+    <string name="already_downloaded">Download again?</string>
+    <string name="download_again">Download again</string>
+    <string name="open_saved">Open</string>
+    <plurals name="post_save_count">
+        <item quantity="one">Save %1$d item</item>
+        <item quantity="other">Save %1$d items</item>
+    </plurals>
+    <plurals name="and_more">
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
+    <string name="about_pitch">A general-purpose media downloader for Android, built to cover a wide range of platforms.</string>
+    <string name="about_report">Report a problem</string>
+    <string name="about_report_desc">Opens the issues page on GitHub</string>
+    <string name="about_source">Source</string>
+    <string name="about_filet">File manager for Android</string>
+    <string name="about_reddot">Media catcher for Chromium browsers</string>
+    <string name="playlist_import">Download playlist</string>
+    <string name="playlist_import_empty">No songs found in this playlist file</string>
+    <plurals name="playlist_searched">
+        <item quantity="one">%1$d song has no link, so it is searched by name.</item>
+        <item quantity="other">%1$d songs have no link, so they are searched by name.</item>
+    </plurals>
+    <plurals name="download_songs">
+        <item quantity="one">Download %1$d song</item>
+        <item quantity="other">Download %1$d songs</item>
+    </plurals>
 </resources>
 

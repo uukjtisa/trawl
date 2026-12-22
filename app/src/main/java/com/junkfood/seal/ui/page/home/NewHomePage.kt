@@ -156,6 +156,10 @@ import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.ui.theme.GradientDarkColors
 import com.junkfood.seal.util.DatabaseUtil
 import com.junkfood.seal.util.DownloadUtil
+import androidx.compose.material.icons.outlined.MusicNote
+import com.junkfood.seal.ui.page.downloadv2.configure.SaveAudioSheet
+import com.junkfood.seal.util.MediaKind
+import com.junkfood.seal.util.FileFacts
 import com.junkfood.seal.util.FileUtil
 import java.io.File
 import java.util.Calendar
@@ -163,6 +167,11 @@ import com.junkfood.seal.util.toFileSizeText
 import com.junkfood.seal.util.getErrorReport
 import com.junkfood.seal.util.makeToast
 import com.junkfood.seal.util.matchUrlFromClipboard
+import com.junkfood.seal.ui.component.SuggestionCard
+import com.junkfood.seal.util.HIDE_REDDOT_CARD
+import com.junkfood.seal.util.HIDE_KEEP_ALIVE_CARD
+import com.junkfood.seal.util.PreferenceUtil.updateBoolean
+import androidx.compose.material.icons.outlined.TravelExplore
 import com.junkfood.seal.util.BatteryUtil
 import com.junkfood.seal.util.PreferenceUtil.getInt
 import com.junkfood.seal.util.PreferenceUtil.getLong
@@ -207,7 +216,6 @@ import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.ui.common.LocalHeaderWordmark
 import com.junkfood.seal.ui.common.LocalRememberedQuality
 import com.junkfood.seal.ui.common.LocalShowMascot
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
@@ -800,23 +808,27 @@ fun NewHomePage(
                     // label. "Home" is what a navigation drawer calls this destination; the bar
                     // above it should say what APP you are in, which is the question someone
                     // arriving from a share sheet actually has.
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        // Same press glint as the home wordmark. The bar's mark is the one
-                        // piece of the app's identity that is on screen at every scroll
-                        // position, so it is the one most worth making answer a finger.
-                        GlintIcon(
-                            painter = painterResource(R.drawable.trawl_mark),
-                            contentDescription = null,
-                            size = 22.dp,
-                            tint = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleLarge,
-                        )
+                    // Only while the big wordmark below is switched off: two at once said the
+                    // name twice on one screen.
+                    if (!LocalHeaderWordmark.current) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            // Same press glint as the home wordmark. The bar's mark is the one
+                            // piece of the app's identity that is on screen at every scroll
+                            // position, so it is the one most worth making answer a finger.
+                            GlintIcon(
+                                painter = painterResource(R.drawable.trawl_mark),
+                                contentDescription = null,
+                                size = 22.dp,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = stringResource(R.string.app_name),
+                                style = MaterialTheme.typography.titleLarge,
+                            )
+                        }
                     }
                 },
                 navigationIcon = {
@@ -862,38 +874,6 @@ fun NewHomePage(
                     containerColor = Color.Transparent
                 )
             )
-        },
-        // .fab -- 60dp at radius 19, primary. In the mockup it seeds a demo task; the real
-        // equivalent is "start a download", so it opens the configure sheet with whatever is on
-        // the clipboard, falling back to the URL field's contents.
-        floatingActionButton = {
-            FloatingActionButton(
-                onClick = {
-                    val target =
-                        urlText.ifBlank {
-                            clipboardManager.getText()?.text?.let {
-                                context.matchUrlFromClipboard(it)
-                            }.orEmpty()
-                        }
-                    if (target.isBlank()) {
-                        context.makeToast(R.string.url_empty)
-                    } else {
-                        view.slightHapticFeedback()
-                        dialogViewModel.postAction(Action.ShowSheet(listOf(target)))
-                        urlText = ""
-                    }
-                },
-                shape = RoundedCornerShape(19.dp),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(60.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Add,
-                    contentDescription = stringResource(R.string.download),
-                    modifier = Modifier.size(26.dp),
-                )
-            }
         },
     ) { paddingValues ->
         // The bubble follows the downloads. Nothing started the service before, so it never
@@ -957,6 +937,12 @@ fun NewHomePage(
 
         // Read before entering LazyListScope: `item {}` bodies are composable but the builder
         // lambda around them is not, so a CompositionLocal cannot be read at that level.
+        var hideRedDot by remember { mutableStateOf(HIDE_REDDOT_CARD.getBoolean()) }
+        var hideKeepAlive by remember {
+            mutableStateOf(
+                HIDE_KEEP_ALIVE_CARD.getBoolean() || BatteryUtil.keepAliveSteps().isEmpty()
+            )
+        }
         val showWordmark = LocalHeaderWordmark.current
         val showRecentSection = LocalShowRecentSection.current
         val showMascot = LocalShowMascot.current
@@ -986,9 +972,16 @@ fun NewHomePage(
             // URL Input Field with Download Button
             item {
                 val go: () -> Unit = {
-                    if (urlText.isNotBlank()) {
+                    // An empty field starts from the clipboard, which is what the plus button did.
+                    val target =
+                        urlText.ifBlank {
+                            clipboardManager.getText()?.text?.let {
+                                context.matchUrlFromClipboard(it)
+                            }.orEmpty()
+                        }
+                    if (target.isNotBlank()) {
                         view.slightHapticFeedback()
-                        dialogViewModel.postAction(Action.ShowSheet(listOf(urlText)))
+                        dialogViewModel.postAction(Action.ShowSheet(listOf(target)))
                         urlText = ""
                         keyboardController?.hide()
                     } else {
@@ -1102,6 +1095,27 @@ fun NewHomePage(
             }
             
 
+            if (!hideKeepAlive) {
+                item(key = "keep-alive") {
+                    SuggestionCard(
+                        icon = Icons.Outlined.BatteryChargingFull,
+                        title = stringResource(R.string.keep_alive_title),
+                        steps = BatteryUtil.keepAliveSteps().map { stringResource(it) },
+                        action = stringResource(R.string.open_settings),
+                        onAction = {
+                            BatteryUtil.openKeepAliveSettings(context)
+                            HIDE_KEEP_ALIVE_CARD.updateBoolean(true)
+                            hideKeepAlive = true
+                        },
+                        dismiss = stringResource(R.string.not_now),
+                        onDismiss = {
+                            HIDE_KEEP_ALIVE_CARD.updateBoolean(true)
+                            hideKeepAlive = true
+                        },
+                    )
+                }
+            }
+
             // Recent Downloads Section - combines both active and completed.
             // Use activeDownloads (not taskStateMap) so the header hides correctly when all
             // tasks are Completed and already present in the DB-backed section.
@@ -1111,8 +1125,19 @@ fun NewHomePage(
             val showCompletedRecent = showRecentSection && recentFiveDownloadsFiltered.isNotEmpty()
             if (activeDownloads.isNotEmpty() || showCompletedRecent) {
                 item {
+                    val failed =
+                        activeDownloads.count { (_, state) ->
+                            state.downloadState is Task.DownloadState.Error
+                        }
                     TrawlSectionHead(
                         title = stringResource(R.string.recent),
+                        urgentActionLabel =
+                            if (failed > 0) stringResource(R.string.retry_all_failed, failed)
+                            else null,
+                        onUrgentAction = {
+                            view.slightHapticFeedback()
+                            downloader.retryAllFailed()
+                        },
                         actionLabel = stringResource(R.string.all_links),
                         onAction = onNavigateToLinks,
                         // Bulk version of the swipe-right verb. Session-local, exactly like the
@@ -1238,6 +1263,24 @@ fun NewHomePage(
                 }
             }
             
+            // One card for the list, under the failures, never one per failure.
+            if (!hideRedDot && activeDownloads.any { it.second.downloadState is Task.DownloadState.Error }) {
+                item(key = "reddot") {
+                    SuggestionCard(
+                        icon = Icons.Outlined.TravelExplore,
+                        title = stringResource(R.string.reddot_title),
+                        text = stringResource(R.string.reddot_text),
+                        action = stringResource(R.string.reddot_action),
+                        onAction = { uriHandler.openUri(REDDOT_URL) },
+                        dismiss = stringResource(R.string.dont_show_again),
+                        onDismiss = {
+                            HIDE_REDDOT_CARD.updateBoolean(true)
+                            hideRedDot = true
+                        },
+                    )
+                }
+            }
+
             // Show recent completed downloads
             if (showCompletedRecent) {
                 items(
@@ -1434,62 +1477,9 @@ fun NewHomePage(
             )
         }
     }
-    
-    // Download Dialog
-    var preferences by remember {
-        mutableStateOf(DownloadUtil.DownloadPreferences.createFromPreferences())
-    }
-    val sheetValue by dialogViewModel.sheetValueFlow.collectAsStateWithLifecycle()
-    val dialogState by dialogViewModel.sheetStateFlow.collectAsStateWithLifecycle()
-    val selectionState = dialogViewModel.selectionStateFlow.collectAsStateWithLifecycle().value
-    
-    var showDialog by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    
-    LaunchedEffect(sheetValue) {
-        if (sheetValue == DownloadDialogViewModel.SheetValue.Expanded) {
-            showDialog = true
-        } else {
-            launch { sheetState.hide() }.invokeOnCompletion { showDialog = false }
-        }
-    }
-    
-    if (showDialog) {
-        DownloadDialog(
-            state = dialogState,
-            sheetState = sheetState,
-            config = Config(),
-            preferences = preferences,
-            onPreferencesUpdate = { preferences = it },
-            onActionPost = { dialogViewModel.postAction(it) },
-        )
-    }
-    
-    when (selectionState) {
-        is DownloadDialogViewModel.SelectionState.DirectFormatSelection ->
-            DirectFormatSheet(
-                state = selectionState,
-                preferences = preferences,
-                onDismissRequest = { dialogViewModel.postAction(Action.Reset) },
-                onActionPost = { dialogViewModel.postAction(it) },
-            )
-
-        is DownloadDialogViewModel.SelectionState.FormatSelection ->
-            FormatPage(
-                state = selectionState,
-                onDismissRequest = { dialogViewModel.postAction(Action.Reset) },
-            )
-        
-        is DownloadDialogViewModel.SelectionState.PlaylistSelection -> {
-            PlaylistSelectionPage(
-                state = selectionState,
-                onDismissRequest = { dialogViewModel.postAction(Action.Reset) },
-            )
-        }
-        
-        DownloadDialogViewModel.SelectionState.Idle -> {}
-    }
 }
+
+private const val REDDOT_URL = "https://github.com/uukjtisa/reddot#installing-it"
 
 /**
  * What sits behind a Recent card mid-swipe.
@@ -1543,10 +1533,16 @@ fun RecentDownloadCard(
     val isDarkTheme = LocalDarkTheme.current.isDarkTheme()
     val isGradientDark = LocalGradientDarkMode.current
     var showMenu by remember { mutableStateOf(false) }
+    var showSaveAudio by remember { mutableStateOf(false) }
+    if (showSaveAudio) SaveAudioSheet(downloadInfo) { showSaveAudio = false }
     // Use produceState so fileExists is re-checked on every recomposition trigger (refreshKey
     // changes on ON_RESUME), and also whenever the video path itself changes.
     val fileExists by produceState(initialValue = java.io.File(downloadInfo.videoPath).exists(), key1 = downloadInfo.videoPath, key2 = refreshKey) {
         value = java.io.File(downloadInfo.videoPath).exists()
+    }
+    val cardContext = LocalContext.current
+    val facts by produceState<FileFacts?>(null, downloadInfo.videoPath, refreshKey) {
+        value = withContext(Dispatchers.IO) { FileFacts.of(downloadInfo.videoPath) }
     }
 
     Card(
@@ -1610,7 +1606,8 @@ fun RecentDownloadCard(
                 ) {
                     if (fileExists) {
                         Text(
-                            text = stringResource(R.string.completed),
+                            text = facts?.line(cardContext)?.ifBlank { null }
+                                ?: stringResource(R.string.completed),
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isGradientDark && isDarkTheme) {
                                 LocalTrawlTokens.current.ok
@@ -1618,11 +1615,6 @@ fun RecentDownloadCard(
                                 MaterialTheme.colorScheme.primary
                             },
                             fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "100%",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         Icon(
@@ -1669,6 +1661,22 @@ fun RecentDownloadCard(
                             )
                         }
                     )
+                    if (fileExists && facts?.kind == MediaKind.VIDEO) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.save_as_audio)) },
+                            onClick = {
+                                showSaveAudio = true
+                                showMenu = false
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.MusicNote,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.share)) },
                         onClick = {

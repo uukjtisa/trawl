@@ -449,8 +449,8 @@
     <string name="issue_tracker_hint">Bir hatayla mı karşılaştınız? Bize bildirmeden önce hata kayıtlarımıza göz atmanız harika olur. Çoğu genel problemin çözümü halihazırda orada mevcut.</string>
     
     <!-- Trawl Extras -->
-    <string name="sealplus_extras">Trawl Ekstraları</string>
-    <string name="sealplus_extras_desc">Ayrıcalıklı özellikler ve gelişmiş ayarlar</string>
+    <string name="trawl_extras">Trawl Ekstraları</string>
+    <string name="trawl_extras_desc">Ayrıcalıklı özellikler ve gelişmiş ayarlar</string>
     <string name="network_type_restriction">Ağ kısıtlamaları</string>
     <string name="network_type_restriction_desc">İndirmeler için hangi bağlantının kullanılacağını seçin: Yalnızca Wi-Fi, yalnızca mobil veri veya fark etmez.</string>
     <string name="any_network">Fark etmez (Tüm ağlar)</string>
@@ -528,8 +528,7 @@
     <string name="timeout_minutes">%d dakika</string>
     
     <!-- Lock Screen strings -->
-    <string name="seal_plus" translatable="false">Trawl</string>
-    <string name="unlock_seal_plus">Trawl\'ı Aç</string>
+    <string name="unlock_trawl">Trawl\'ı Aç</string>
     <string name="enter_pin_to_unlock">Girmek için PIN kodunuzu tuşlayın</string>
     <string name="biometric_prompt_subtitle">Trawl\'ı açmak için kimliğinizi doğrulayın</string>
     <string name="biometric_prompt_description">Parmak izinizi okutun veya yüzünüzü gösterin</string>

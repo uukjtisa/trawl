@@ -12,6 +12,12 @@ import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.VideoInfo
 import com.junkfood.seal.util.makeToast
 import com.yausername.youtubedl_android.YoutubeDL
+import com.junkfood.seal.database.objects.DownloadedVideoInfo
+import com.junkfood.seal.util.DirectResolvers
+import com.junkfood.seal.util.Duplicates
+import com.junkfood.seal.util.PageMedia
+import com.junkfood.seal.util.ResolveTrace
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,6 +51,19 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
             val url: String,
             val resolution: DirectResolution,
             val audio: Boolean,
+        ) : SelectionState
+
+        /** A post of several pictures or clips: which of them to keep. */
+        data class PostSelection(
+            val url: String,
+            val post: PageMedia,
+            val preferences: DownloadUtil.DownloadPreferences,
+        ) : SelectionState
+
+        /** Some of these links are already on the phone. Asks; it never refuses. */
+        data class AlreadyDownloaded(
+            val found: List<DownloadedVideoInfo>,
+            val again: Action.DownloadWithPreset,
         ) : SelectionState
     }
 
@@ -94,6 +113,15 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         data class DownloadWithPreset(
             val urlList: List<String>,
             val preferences: DownloadUtil.DownloadPreferences,
+            /** The person has answered the "already downloaded" question. */
+            val confirmed: Boolean = false,
+        ) : Action
+
+        /** The picked items of a post. */
+        data class SavePost(
+            val url: String,
+            val post: Task.TypeInfo.Post,
+            val preferences: DownloadUtil.DownloadPreferences,
         ) : Action
 
         data class RunCommand(
@@ -136,7 +164,11 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
                 is Action.FetchDirectFormats -> fetchDirectFormat(this)
                 is Action.FetchPlaylist -> fetchPlaylist(this)
-                is Action.DownloadWithPreset -> downloadWithPreset(urlList, preferences)
+                is Action.DownloadWithPreset -> downloadWithPreset(this)
+                is Action.SavePost -> {
+                    downloader.enqueue(Task(url = url, type = post, preferences = preferences))
+                    resetSelectionState()
+                }
                 is Action.RunCommand -> runCommand(url, template, preferences)
                 Action.HideSheet -> hideDialog()
                 is Action.ShowSheet -> showDialog(this)
@@ -158,6 +190,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
     private fun fetchPlaylist(action: Action.FetchPlaylist) {
         val (url, preferences) = action
+        ResolveTrace.begin(url)
 
         // Check network availability before fetching
         if (!PreferenceUtil.isNetworkAvailableForDownload()) {
@@ -205,6 +238,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
      */
     private fun fetchDirectFormat(action: Action.FetchDirectFormats) {
         val (url, audioOnly, preferences) = action
+        ResolveTrace.begin(url)
 
         if (!PreferenceUtil.isNetworkAvailableForDownload()) {
             App.context.makeToast(PreferenceUtil.getNetworkErrorMessage())
@@ -242,6 +276,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
     private fun fetchFormat(action: Action.FetchFormats) {
         val (url, audioOnly, preferences) = action
+        ResolveTrace.begin(url)
 
         // Check network availability before fetching
         if (!PreferenceUtil.isNetworkAvailableForDownload()) {
@@ -275,19 +310,57 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         mSheetStateFlow.update { SheetState.Loading(taskKey = "FetchFormat_$url", job = job) }
     }
 
-    private fun downloadWithPreset(
-        urlList: List<String>,
-        preferences: DownloadUtil.DownloadPreferences,
-    ) {
+    /**
+     * Two questions come before a download, and most links raise neither: is it already here, and
+     * is it a post with several items. A format chosen by hand has answered the second.
+     */
+    private fun downloadWithPreset(action: Action.DownloadWithPreset) {
+        val (urlList, preferences, confirmed) = action
         // Check network availability based on user's network type restriction
         if (!PreferenceUtil.isNetworkAvailableForDownload()) {
-            val message = PreferenceUtil.getNetworkErrorMessage()
-            App.context.makeToast(message)
+            App.context.makeToast(PreferenceUtil.getNetworkErrorMessage())
             return
         }
-        
-        urlList.forEach { downloader.enqueue(Task(url = it, preferences = preferences)) }
-        hideDialog()
+        val single = urlList.singleOrNull()
+        val mayBePost =
+            single != null &&
+                preferences.formatIdString.isBlank() &&
+                !preferences.extractAudio &&
+                DirectResolvers.of(single)?.post != null
+
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                if (!confirmed) {
+                    val found = withContext(Dispatchers.IO) { Duplicates.of(urlList) }
+                    if (found.isNotEmpty()) {
+                        mSelectionStateFlow.update { SelectionState.AlreadyDownloaded(found, action) }
+                        closeSheet()
+                        return@launch
+                    }
+                }
+                val post =
+                    if (mayBePost) withContext(Dispatchers.IO) { DownloadUtil.resolvePost(single!!) }
+                    else null
+                if (post != null && (post.items.size > 1 || !post.items.first().isVideo)) {
+                    mSelectionStateFlow.update {
+                        SelectionState.PostSelection(single!!, post, preferences)
+                    }
+                } else {
+                    urlList.forEach { downloader.enqueue(Task(url = it, preferences = preferences)) }
+                    resetSelectionState()
+                }
+                closeSheet()
+            }
+        if (mayBePost) {
+            ResolveTrace.begin(single!!)
+            mSheetStateFlow.update { SheetState.Loading(taskKey = "FetchPost_$single", job = job) }
+        }
+        job.start()
+    }
+
+    /** Closes from inside the job itself, where [hideDialog] would cancel the job it runs in. */
+    private fun closeSheet() {
+        mSheetValueFlow.update { SheetValue.Hidden }
     }
 
     private fun runCommand(

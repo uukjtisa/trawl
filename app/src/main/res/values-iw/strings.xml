@@ -541,9 +541,8 @@
     <string name="resolution">רזולוציה</string>
     <string name="retry">נסה שוב</string>
     <string name="saved_urls">קישורים שמורים</string>
-    <string name="seal_plus" translatable="false">Trawl</string>
-    <string name="sealplus_extras">תוספות Trawl</string>
-    <string name="sealplus_extras_desc">תכונות פרמיום והגדרות מתקדמות</string>
+    <string name="trawl_extras">תוספות Trawl</string>
+    <string name="trawl_extras_desc">תכונות פרמיום והגדרות מתקדמות</string>
     <string name="security_and_privacy">אבטחה ופרטיות</string>
     <string name="security_disabled">האבטחה מושבתת</string>
     <string name="security_enabled">האבטחה מופעלת</string>
@@ -563,7 +562,7 @@
     <string name="timeout_updated">פסק הזמן עודכן</string>
     <string name="too_many_attempts">יותר מדי ניסיונות שגויים. אנא נסה שוב מאוחר יותר.</string>
     <string name="unlimited_concurrent">הורדות בו-זמניות ללא הגבלה</string>
-    <string name="unlock_seal_plus">פתח את Trawl</string>
+    <string name="unlock_trawl">פתח את Trawl</string>
     <string name="unlock_with_fingerprint_face">פתח עם טביעת אצבע או זיהוי פנים</string>
     <string name="update_your_pin_code">עדכן את קוד ה-PIN שלך</string>
     <string name="use_biometric">השתמש בביומטריה</string>

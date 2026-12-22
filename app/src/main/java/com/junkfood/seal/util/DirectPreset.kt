@@ -107,6 +107,10 @@ object DirectPresets {
     fun get(platform: String, audio: Boolean): DirectPreset =
         DirectPreset.parse(keyFor(platform, audio).getString().ifBlank { null })
 
+    /** The preset the person saved, or null when they never did. */
+    fun saved(platform: String, audio: Boolean): DirectPreset? =
+        keyFor(platform, audio).getString().ifBlank { null }?.let { DirectPreset.parse(it) }
+
     fun set(platform: String, audio: Boolean, preset: DirectPreset) {
         PreferenceUtil.encodeString(keyFor(platform, audio), preset.serialise())
     }

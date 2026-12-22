@@ -382,6 +382,69 @@ object TwitterCdn {
         )
     }
 
+    /**
+     * Every picture and clip of a post, in its order, for the picker.
+     *
+     * X's own endpoint first, then the mirror for the posts X refuses to a signed-out client, the
+     * same two tiers as [resolve].
+     */
+    fun post(url: String): PageMedia? {
+        val id = statusId(url) ?: return null
+        return (request(id, token(id)) ?: request(id, "a"))?.let { parsePost(it, id) }
+            ?: PageHttp.text(
+                    "https://api.fxtwitter.com/status/$id",
+                    mapOf("User-Agent" to BROWSER_UA, "Accept" to "application/json"),
+                )
+                ?.let { parseMirrorPost(it, id) }
+    }
+
+    internal fun parsePost(body: String, id: String): PageMedia? {
+        val root = JsonWalk.parse(body)
+        val items =
+            root["mediaDetails"].items.mapNotNull { m ->
+                val still = m["media_url_https"].text
+                val clip =
+                    m["video_info"]["variants"].items
+                        .filter { it["content_type"].text == "video/mp4" }
+                        .maxByOrNull { it["bitrate"].int }["url"]
+                        .text
+                when {
+                    clip != null -> PostItem(clip, true, still)
+                    // name=orig is the uploaded picture; without it X serves a resized copy.
+                    still != null -> PostItem("$still?name=orig", false, still)
+                    else -> null
+                }
+            }
+        val handle = root["user"]["screen_name"].text.orEmpty()
+        return postMedia(id, handle, root["user"]["name"].text ?: handle, root["text"].text.orEmpty(), items)
+    }
+
+    internal fun parseMirrorPost(body: String, id: String): PageMedia? {
+        val tweet = JsonWalk.parse(body)["tweet"]
+        val items =
+            tweet["media"]["all"].items.mapNotNull { m ->
+                m["url"].text?.let {
+                    val video = m["type"].text != "photo"
+                    PostItem(it, video, if (video) m["thumbnail_url"].text else it)
+                }
+            }
+        val handle = tweet["author"]["screen_name"].text.orEmpty()
+        return postMedia(id, handle, tweet["author"]["name"].text ?: handle, tweet["text"].text.orEmpty(), items)
+    }
+
+    private fun postMedia(id: String, handle: String, name: String, text: String, items: List<PostItem>) =
+        if (items.isEmpty()) null
+        else
+            PageMedia(
+                id = id,
+                title = buildTitle(handle, text, id),
+                uploader = name,
+                thumbnail = items.first().thumbnail,
+                headers = mapOf("User-Agent" to BROWSER_UA),
+                variants = emptyList(),
+                items = items,
+            )
+
     private fun request(id: String, token: String): String? {
         val url = "https://cdn.syndication.twimg.com/tweet-result?id=$id&token=$token&lang=en"
         val req =

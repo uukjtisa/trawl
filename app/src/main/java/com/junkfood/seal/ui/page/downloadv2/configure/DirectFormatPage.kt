@@ -62,6 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.junkfood.seal.R
+import com.junkfood.seal.util.AUDIO_BITRATE
+import com.junkfood.seal.util.PreferenceUtil.getInt
 import com.junkfood.seal.util.CONVERT_M4A
 import com.junkfood.seal.util.CONVERT_MP3
 import com.junkfood.seal.util.CONVERT_OGG
@@ -145,6 +147,7 @@ fun DirectFormatPage(
         mutableStateOf(saved.rung.pick(resolution.formats) ?: resolution.formats.first())
     }
     var container by remember(resolution) { mutableIntStateOf(saved.container) }
+    var bitrate by remember { mutableIntStateOf(AUDIO_BITRATE.getInt()) }
     var showPreset by remember { mutableStateOf(false) }
 
     Column(
@@ -217,6 +220,8 @@ fun DirectFormatPage(
                         modifier = Modifier.padding(top = 6.dp),
                     )
                 }
+                Spacer(Modifier.height(10.dp))
+                AudioBitratePicker(container, bitrate) { bitrate = it }
             }
 
             Spacer(Modifier.height(12.dp))

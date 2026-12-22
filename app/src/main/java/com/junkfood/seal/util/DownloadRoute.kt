@@ -42,35 +42,119 @@ object DirectResolvers {
     /**
      * @param platform what a person calls the site, shown in the UI verbatim.
      * @param claims whether this resolver handles the URL. Host matching only, no I/O.
-     * @param enabled the user's switch for this resolver, read fresh each time.
+     * @param key the preference behind the user's switch, read fresh each time.
+     * @param page the resolver, for the sites that answer with a [PageMedia]. X and TikTok came
+     *   first and have their own media types, so DownloadUtil calls those two by name.
+     * @param post every picture and clip of a post, for the picker. The same call as [page]
+     *   wherever that already carries them.
      */
     data class Entry(
         val platform: String,
         val claims: (String) -> Boolean,
-        val enabled: () -> Boolean,
-    )
+        val key: String,
+        val page: ((String) -> PageMedia?)? = null,
+        val post: ((String) -> PageMedia?)? = page,
+    ) {
+        fun enabled(): Boolean = key.getBoolean()
+    }
 
     val all: List<Entry> =
         listOf(
             Entry(
                 platform = "TikTok",
                 claims = { TikTokCdn.isTikTok(it) },
-                enabled = { TIKTOK_CDN_FIRST.getBoolean() },
+                key = TIKTOK_CDN_FIRST,
+                post = TikTokCdn::post,
             ),
             Entry(
                 platform = "X / Twitter",
                 claims = { TwitterCdn.isTweet(it) },
-                enabled = { X_CDN_FIRST.getBoolean() },
+                key = X_CDN_FIRST,
+                post = TwitterCdn::post,
             ),
             Entry(
                 platform = "Facebook",
                 claims = { FacebookCdn.isFacebook(it) },
-                enabled = { FACEBOOK_CDN_FIRST.getBoolean() },
+                key = FACEBOOK_CDN_FIRST,
+                page = FacebookCdn::resolve,
             ),
             Entry(
                 platform = "Newgrounds",
                 claims = { NewgroundsCdn.isNewgrounds(it) },
-                enabled = { NEWGROUNDS_CDN_FIRST.getBoolean() },
+                key = NEWGROUNDS_CDN_FIRST,
+                page = NewgroundsCdn::resolve,
+            ),
+            Entry(
+                platform = "Instagram",
+                claims = { InstagramCdn.claims(it) },
+                key = INSTAGRAM_CDN_FIRST,
+                page = InstagramCdn::resolve,
+            ),
+            Entry(
+                platform = "Threads",
+                claims = { ThreadsCdn.claims(it) },
+                key = THREADS_CDN_FIRST,
+                page = ThreadsCdn::resolve,
+            ),
+            Entry(
+                platform = "Reddit",
+                claims = { RedditCdn.claims(it) },
+                key = REDDIT_CDN_FIRST,
+                page = RedditCdn::resolve,
+            ),
+            Entry(
+                platform = "Pinterest",
+                claims = { PinterestCdn.claims(it) },
+                key = PINTEREST_CDN_FIRST,
+                page = PinterestCdn::resolve,
+            ),
+            Entry(
+                platform = "Bluesky",
+                claims = { BlueskyCdn.claims(it) },
+                key = BLUESKY_CDN_FIRST,
+                page = BlueskyCdn::resolve,
+            ),
+            Entry(
+                platform = "Tumblr",
+                claims = { TumblrCdn.claims(it) },
+                key = TUMBLR_CDN_FIRST,
+                page = TumblrCdn::resolve,
+            ),
+            Entry(
+                platform = "Snapchat",
+                claims = { SnapchatCdn.claims(it) },
+                key = SNAPCHAT_CDN_FIRST,
+                page = SnapchatCdn::resolve,
+            ),
+            Entry(
+                platform = "Twitch",
+                claims = { TwitchCdn.claims(it) },
+                key = TWITCH_CDN_FIRST,
+                page = TwitchCdn::resolve,
+            ),
+            Entry(
+                platform = "Kick",
+                claims = { KickCdn.claims(it) },
+                key = KICK_CDN_FIRST,
+                page = KickCdn::resolve,
+            ),
+            Entry(
+                platform = "Imgur",
+                claims = { ImgurCdn.claims(it) },
+                key = IMGUR_CDN_FIRST,
+                page = ImgurCdn::resolve,
+            ),
+            Entry(
+                platform = "Streamable",
+                claims = { StreamableCdn.claims(it) },
+                key = STREAMABLE_CDN_FIRST,
+                page = StreamableCdn::resolve,
+            ),
+            Entry(
+                platform = "PornHub",
+                claims = { PornHubCdn.isPornHub(it) },
+                key = PORNHUB_CDN_FIRST,
+                page = PornHubCdn::resolve,
             ),
             // LAST in the list, because DownloadRoutes.of takes the FIRST entry that claims and
             // this one claims by URL shape rather than by host. A Facebook video URL ending in
@@ -78,9 +162,18 @@ object DirectResolvers {
             Entry(
                 platform = "Direct link",
                 claims = { DirectFileCdn.isDirectCandidate(it) },
-                enabled = { DIRECT_FILE_FIRST.getBoolean() },
+                key = DIRECT_FILE_FIRST,
+                page = DirectFileCdn::resolve,
             ),
         )
+
+    /**
+     * The entry that answers for [url], or null for yt-dlp.
+     *
+     * The only lookup there is. A second list used to live beside the page resolvers, and a site
+     * added to one and not the other claimed a link nothing resolved.
+     */
+    fun of(url: String): Entry? = all.firstOrNull { it.claims(url) && it.enabled() }
 
     /** The platform names, for anywhere that wants to list them. */
     fun platforms(): List<String> = all.map { it.platform }
@@ -118,7 +211,6 @@ object DownloadRoutes {
      * yt-dlp sheet rather than a promise the download will not keep.
      */
     fun of(url: String): DownloadRoute =
-        DirectResolvers.all
-            .firstOrNull { it.claims(url) && it.enabled() }
+        DirectResolvers.of(url)
             ?.let { DownloadRoute.Direct(it.platform) } ?: DownloadRoute.YtDlp
 }

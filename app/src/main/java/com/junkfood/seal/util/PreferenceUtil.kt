@@ -2,13 +2,14 @@ package com.junkfood.seal.util
 
 // Modified by the Trawl project on 2026-08-25 (GPL-3.0 section 5(a)).
 // Changes: generated cookie file header names Trawl.
+// Modified 2026-12-21: new-install defaults (playlist, SponsorBlock, aria2c at 8, 3 at once,
+// format picker skipped, gear and pinned switcher on, wallpaper colours off).
 
 import android.os.Build
 import androidx.annotation.DeprecatedSinceApi
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import com.google.android.material.color.DynamicColors
 import com.junkfood.seal.App
 import com.junkfood.seal.App.Companion.applicationScope
 import com.junkfood.seal.App.Companion.context
@@ -50,6 +51,9 @@ const val AUDIO_CONVERT = "audio_convert"
 const val AUDIO_CONVERSION_FORMAT = "audio_convert_format"
 const val AUDIO_FORMAT = "audio_format_preferred"
 const val AUDIO_QUALITY = "audio_quality"
+const val AUDIO_BITRATE = "audio_bitrate"
+const val DEFAULT_AUDIO_BITRATE = 192
+val AUDIO_BITRATE_CHOICES = listOf(128, 192, 256, 320)
 const val VIDEO_FORMAT = "video_format"
 const val VIDEO_QUALITY = "quality"
 
@@ -84,6 +88,11 @@ const val SPONSORBLOCK = "sponsorblock"
 const val SPONSORBLOCK_CATEGORIES = "sponsorblock_categories"
 const val ARIA2C = "aria2c"
 const val ARIA2C_CONNECTIONS = "aria2c_connections"
+// aria2c refuses -x above 16 ("max-connection-per-server must be between 1 and 16", measured
+// on the bundled 1.37.0), so the choices stop there and a saved value above it is clamped.
+val ARIA2C_CONNECTION_CHOICES = listOf(2, 4, 8, 16)
+const val ARIA2C_DEFAULT_CONNECTIONS = 8
+const val ARIA2C_MAX_CONNECTIONS = 16
 const val COOKIES = "cookies"
 const val USER_AGENT = "user_agent"
 const val USER_AGENT_STRING = "user_agent_string"
@@ -97,11 +106,8 @@ const val MAX_RATE = "max_rate"
 private const val HIGH_CONTRAST = "high_contrast"
 private const val GRADIENT_DARK_MODE = "gradient_dark_mode"
 
-// Trawl appearance. THEME_ID holds a TrawlTheme.id; SHOW_SEAL_THEME governs only whether
-// the inherited palette appears in the picker, never whether it still works for someone
-// already using it.
+// Trawl appearance. THEME_ID holds a TrawlTheme.id.
 const val THEME_ID = "trawl_theme_id"
-const val SHOW_SEAL_THEME = "show_seal_theme"
 // Glass ships OFF: a decorative flourish should be opt-in, and the blur behind it
 // only exists on API 31+.
 const val GLASS_LEVEL = "glass_level"
@@ -119,9 +125,9 @@ const val FAST_DOWNLOAD = "fast_download"
 // that is the entire point of the fast path.
 const val REMEMBERED_QUALITY = "remembered_quality"
 
-// Navigation. QUICK_GEAR defaults OFF -- he asked for the gear removed from the bar,
-// with an opt-in to bring it back. QUICK_HISTORY defaults ON: it is the one shortcut
-// that saves a real round trip.
+// Navigation. The gear and the pinned switcher default ON (2026-12-21: his own layout became
+// every install's). QUICK_HISTORY defaults ON: it is the one shortcut that saves a real
+// round trip.
 const val ANIM_STYLE = "anim_style"
 const val PIN_SWITCHER = "pin_switcher"
 const val QUICK_GEAR = "quick_gear"
@@ -148,6 +154,18 @@ const val X_CDN_FIRST = "x_cdn_first"
 const val TIKTOK_CDN_FIRST = "tiktok_cdn_first"
 const val NEWGROUNDS_CDN_FIRST = "newgrounds_cdn_first"
 const val FACEBOOK_CDN_FIRST = "facebook_cdn_first"
+// Added 2026-12-22, one switch per site like the ones above.
+const val INSTAGRAM_CDN_FIRST = "instagram_cdn_first"
+const val THREADS_CDN_FIRST = "threads_cdn_first"
+const val REDDIT_CDN_FIRST = "reddit_cdn_first"
+const val PINTEREST_CDN_FIRST = "pinterest_cdn_first"
+const val BLUESKY_CDN_FIRST = "bluesky_cdn_first"
+const val TUMBLR_CDN_FIRST = "tumblr_cdn_first"
+const val SNAPCHAT_CDN_FIRST = "snapchat_cdn_first"
+const val TWITCH_CDN_FIRST = "twitch_cdn_first"
+const val KICK_CDN_FIRST = "kick_cdn_first"
+const val IMGUR_CDN_FIRST = "imgur_cdn_first"
+const val STREAMABLE_CDN_FIRST = "streamable_cdn_first"
 
 /**
  * The generic direct-file resolver: bare media URLs, link shorteners, and player pages that dress
@@ -197,6 +215,14 @@ const val NETWORK_PAUSE_DELAY_SECONDS = "network_pause_delay_seconds"
 
 // Download Control
 const val MAX_CONCURRENT_DOWNLOADS = "max_concurrent_downloads"
+
+// Set by the crash handler, read once on the next start: downloads cut off by a crash wait for a
+// tap, downloads cut off by the system killing the app resume by themselves.
+const val LAST_EXIT_CRASHED = "last_exit_crashed"
+
+// Suggestion cards the person has put away.
+const val HIDE_REDDOT_CARD = "hide_reddot_card"
+const val HIDE_KEEP_ALIVE_CARD = "hide_keep_alive_card"
 
 // Format Selection Layout
 const val FORMAT_LIST_VIEW = "format_list_view"
@@ -344,6 +370,17 @@ private val BooleanPreferenceDefaults =
         FACEBOOK_CDN_FIRST to true,
         DIRECT_FILE_FIRST to true,
         PORNHUB_CDN_FIRST to true,
+        INSTAGRAM_CDN_FIRST to true,
+        THREADS_CDN_FIRST to true,
+        REDDIT_CDN_FIRST to true,
+        PINTEREST_CDN_FIRST to true,
+        BLUESKY_CDN_FIRST to true,
+        TUMBLR_CDN_FIRST to true,
+        SNAPCHAT_CDN_FIRST to true,
+        TWITCH_CDN_FIRST to true,
+        KICK_CDN_FIRST to true,
+        IMGUR_CDN_FIRST to true,
+        STREAMABLE_CDN_FIRST to true,
         CLIPBOARD_AUTOPASTE to true,
         DELETE_FILE_WITH_ENTRY to true,
         SHOW_INTRO to true,
@@ -353,11 +390,14 @@ private val BooleanPreferenceDefaults =
         SHOW_MASCOT to true,
         FAST_DOWNLOAD to true,
         DOWNLOAD_FX to true,
-        SHOW_SEAL_THEME to true,
         QUICK_HISTORY to true,
-        QUICK_GEAR to false,
-        PIN_SWITCHER to false,
-        FORMAT_SELECTION to true,
+        QUICK_GEAR to true,
+        PIN_SWITCHER to true,
+        // Skipped by default: a one-tap download uses the remembered quality.
+        FORMAT_SELECTION to false,
+        PLAYLIST to true,
+        SPONSORBLOCK to true,
+        ARIA2C to true,
         CONFIGURE to true,
         CELLULAR_DOWNLOAD to false,
         YT_DLP_AUTO_UPDATE to true,
@@ -395,8 +435,10 @@ private val IntPreferenceDefaults =
         DOWNLOAD_TYPE to DownloadType.Video.ordinal,
         NETWORK_TYPE_RESTRICTION to NETWORK_ANY,
         NETWORK_PAUSE_DELAY_SECONDS to 25,
-        MAX_CONCURRENT_DOWNLOADS to 1,
-        ARIA2C_CONNECTIONS to 16,
+        // 3, not his 5: iAware killed Trawl mid-download with several running on a 4 GB phone.
+        MAX_CONCURRENT_DOWNLOADS to 3,
+        AUDIO_BITRATE to DEFAULT_AUDIO_BITRATE,
+        ARIA2C_CONNECTIONS to ARIA2C_DEFAULT_CONNECTIONS,
     )
 
 private val LongPreferenceDefaults = mapOf(
@@ -579,7 +621,6 @@ object PreferenceUtil {
     data class AppSettings(
         val darkTheme: DarkThemePreference = DarkThemePreference(),
         val trawlTheme: TrawlTheme = TrawlTheme.Default,
-        val showSealTheme: Boolean = true,
         val glassLevel: GlassLevel = GlassLevel.Default,
         val motionLevel: MotionLevel = MotionLevel.Default,
         val downloadFx: Boolean = true,
@@ -611,12 +652,11 @@ object PreferenceUtil {
                     isHighContrastModeEnabled = kv.decodeBool(HIGH_CONTRAST, false),
                 ),
                 isDynamicColorEnabled =
-                    kv.decodeBool(DYNAMIC_COLOR, DynamicColors.isDynamicColorAvailable()),
+                    kv.decodeBool(DYNAMIC_COLOR, false),
                 seedColor = kv.decodeInt(THEME_COLOR, DEFAULT_SEED_COLOR),
                 paletteStyleIndex = kv.decodeInt(PALETTE_STYLE, 0),
                 isGradientDarkModeEnabled = kv.decodeBool(GRADIENT_DARK_MODE, false),
                 trawlTheme = TrawlTheme.fromId(kv.decodeString(THEME_ID)),
-                showSealTheme = kv.decodeBool(SHOW_SEAL_THEME, BooleanPreferenceDefaults.getValue(SHOW_SEAL_THEME)),
                 glassLevel = GlassLevel.fromId(kv.decodeString(GLASS_LEVEL)),
                 motionLevel = MotionLevel.fromId(kv.decodeString(MOTION_LEVEL)),
                 downloadFx = kv.decodeBool(DOWNLOAD_FX, BooleanPreferenceDefaults.getValue(DOWNLOAD_FX)),
@@ -788,25 +828,6 @@ object PreferenceUtil {
         applicationScope.launch(Dispatchers.IO) {
             mutableAppSettingsStateFlow.update { it.copy(trawlTheme = theme) }
             kv.encode(THEME_ID, theme.id)
-        }
-    }
-
-    /**
-     * Hiding the inherited palette must not strand whoever is wearing it, so switching this off
-     * while it is active also moves them to the default. A picker that cannot show its own
-     * current selection is a picker that lies about what the app is doing.
-     */
-    fun switchShowSealTheme(enabled: Boolean = !mutableAppSettingsStateFlow.value.showSealTheme) {
-        applicationScope.launch(Dispatchers.IO) {
-            val fallingBack = !enabled && mutableAppSettingsStateFlow.value.trawlTheme.isLegacy
-            mutableAppSettingsStateFlow.update {
-                it.copy(
-                    showSealTheme = enabled,
-                    trawlTheme = if (fallingBack) TrawlTheme.Default else it.trawlTheme,
-                )
-            }
-            kv.encode(SHOW_SEAL_THEME, enabled)
-            if (fallingBack) kv.encode(THEME_ID, TrawlTheme.Default.id)
         }
     }
 

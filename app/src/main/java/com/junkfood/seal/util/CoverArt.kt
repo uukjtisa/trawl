@@ -29,8 +29,11 @@ import java.util.concurrent.TimeUnit
 
 private const val TAG = "CoverArt"
 
-/** Containers that can carry attached cover art. Ogg and Opus cannot, in any portable way. */
+/** Containers that carry cover art as an attached picture. */
 private val COVER_CAPABLE = setOf("m4a", "mp3", "mp4", "flac")
+
+/** These carry it as a base64 comment instead (see pictureComment). */
+private val COVER_AS_COMMENT = setOf("opus", "ogg")
 
 object CoverArt {
 
@@ -126,9 +129,12 @@ object CoverArt {
         headers: Map<String, String>,
         audioFile: File,
         seekSeconds: Int = 1,
+        title: String = "",
+        artist: String = "",
     ): Boolean {
         if (!audioFile.exists() || audioFile.length() == 0L) return false
-        if (audioFile.extension.lowercase() !in COVER_CAPABLE) {
+        val asComment = audioFile.extension.lowercase() in COVER_AS_COMMENT
+        if (!asComment && audioFile.extension.lowercase() !in COVER_CAPABLE) {
             TrawlLog.i("$TAG: ${audioFile.extension} cannot carry attached art, skipping")
             return false
         }
@@ -136,6 +142,11 @@ object CoverArt {
         val work = File(audioFile.parentFile, ".trawl-cover-${audioFile.nameWithoutExtension.hashCode()}")
         val frame = File(work.absolutePath + ".jpg")
         val merged = File(work.absolutePath + "." + audioFile.extension)
+        val comment = File(work.absolutePath + ".txt")
+        val tags = buildList {
+            if (title.isNotBlank()) { add("-metadata"); add("title=$title") }
+            if (artist.isNotBlank()) { add("-metadata"); add("artist=$artist") }
+        }
 
         try {
             val blob = headerBlob(headers)
@@ -165,7 +176,26 @@ object CoverArt {
             }
 
             val embed =
-                listOf(
+                if (asComment) {
+                    // Through a file: the picture is far past what one argument may hold.
+                    comment.writeText(
+                        ";FFMETADATA1\nMETADATA_BLOCK_PICTURE=" +
+                            pictureComment(frame.readBytes()).replace("=", "\\=") +
+                            "\n"
+                    )
+                    listOf(
+                        "-y",
+                        "-i", audioFile.absolutePath,
+                        "-f", "ffmetadata",
+                        "-i", comment.absolutePath,
+                        "-map", "0:a",
+                        "-c:a", "copy",
+                        "-map_metadata", "0",
+                        "-map_metadata:s:a:0", "1",
+                    ) + tags.flatMap { if (it == "-metadata") listOf("-metadata:s:a:0") else listOf(it) } +
+                        merged.absolutePath
+                } else
+                    listOf(
                     "-y",
                     "-i", audioFile.absolutePath,
                     "-i", frame.absolutePath,
@@ -177,8 +207,7 @@ object CoverArt {
                     "-c:v", "mjpeg",
                     "-disposition:v:0", "attached_pic",
                     "-map_metadata", "0",
-                    merged.absolutePath,
-                )
+                ) + tags + merged.absolutePath
             if (!run(context, embed) || !merged.exists() || merged.length() == 0L) {
                 TrawlLog.i("$TAG: the picture could not be attached")
                 return false
@@ -191,6 +220,69 @@ object CoverArt {
         } finally {
             runCatching { if (frame.exists()) frame.delete() }
             runCatching { if (merged.exists()) merged.delete() }
+            runCatching { if (comment.exists()) comment.delete() }
         }
+    }
+
+    /**
+     * The sound of [source], in [format] (a CONVERT_* constant).
+     *
+     * M4A copies the sound when it is already AAC, which nearly every MP4's is: instant, and not
+     * one bit is lost. Only another codec is encoded.
+     */
+    fun takeAudio(
+        context: Context,
+        source: File,
+        out: File,
+        format: Int,
+        bitrate: Int,
+        timeoutSeconds: Long,
+    ): Boolean {
+        val rate = "${bitrate}k"
+        fun attempt(codec: List<String>): Boolean {
+            val args =
+                listOf("-y", "-i", source.absolutePath, "-vn", "-map", "0:a:0", "-map_metadata", "0") +
+                    codec + out.absolutePath
+            return run(context, args, timeoutSeconds) && out.length() > 0
+        }
+        return when (format) {
+            CONVERT_MP3 -> attempt(listOf("-c:a", "libmp3lame", "-b:a", rate))
+            CONVERT_OPUS -> attempt(listOf("-c:a", "libopus", "-b:a", rate))
+            CONVERT_OGG -> attempt(listOf("-c:a", "libvorbis", "-b:a", rate))
+            else -> attempt(listOf("-c:a", "copy")) || attempt(listOf("-c:a", "aac", "-b:a", "192k"))
+        }
+    }
+
+    /** The pictures one after another, over the song when there is one. */
+    fun slideshow(
+        context: Context,
+        stills: List<File>,
+        song: File?,
+        secondsEach: Int,
+        out: File,
+    ): Boolean {
+        if (stills.isEmpty()) return false
+        val length = stills.size * secondsEach
+        val fit =
+            "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2," +
+                "setsar=1,fps=25,format=yuv420p"
+        val chain =
+            stills.indices.joinToString(";") { "[$it:v]$fit[v$it]" } +
+                ";" + stills.indices.joinToString("") { "[v$it]" } + "concat=n=${stills.size}:v=1:a=0[v]"
+        fun attempt(encoder: List<String>): Boolean {
+            val args = buildList {
+                add("-y")
+                stills.forEach { addAll(listOf("-loop", "1", "-t", "$secondsEach", "-i", it.absolutePath)) }
+                // Looped, so a short song covers a long slideshow; -t cuts both at the end.
+                song?.let { addAll(listOf("-stream_loop", "-1", "-i", it.absolutePath)) }
+                addAll(listOf("-filter_complex", chain, "-map", "[v]"))
+                if (song != null) addAll(listOf("-map", "${stills.size}:a", "-c:a", "aac", "-b:a", "192k"))
+                addAll(encoder)
+                addAll(listOf("-t", "$length", "-movflags", "+faststart", out.absolutePath))
+            }
+            return run(context, args, 900) && out.length() > 0
+        }
+        return attempt(listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "21")) ||
+            attempt(listOf("-c:v", "mpeg4", "-q:v", "3"))
     }
 }

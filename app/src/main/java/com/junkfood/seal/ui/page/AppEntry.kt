@@ -44,6 +44,7 @@ import com.junkfood.seal.ui.common.slideInVerticallyComposable
 import com.junkfood.seal.ui.page.command.TaskListPage
 import com.junkfood.seal.ui.page.command.TaskLogPage
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel
+import com.junkfood.seal.ui.page.downloadv2.configure.DownloadSheetHost
 import com.junkfood.seal.ui.page.home.NewHomePage
 import com.junkfood.seal.ui.page.onboarding.OnboardingScreen
 import com.junkfood.seal.ui.page.settings.SettingsPage
@@ -59,13 +60,14 @@ import com.junkfood.seal.ui.page.settings.command.TemplateListPage
 import com.junkfood.seal.ui.page.settings.directory.DownloadDirectoryPreferences
 import com.junkfood.seal.ui.page.settings.format.DownloadFormatPreferences
 import com.junkfood.seal.ui.page.settings.format.SubtitlePreference
+import com.junkfood.seal.ui.page.settings.general.DirectSitesPage
 import com.junkfood.seal.ui.page.settings.general.GeneralDownloadPreferences
 import com.junkfood.seal.ui.page.settings.interaction.InteractionPreferencePage
 import com.junkfood.seal.ui.page.settings.network.CookieProfilePage
 import com.junkfood.seal.ui.page.settings.network.CookiesViewModel
 import com.junkfood.seal.ui.page.settings.network.NetworkPreferences
 import com.junkfood.seal.ui.page.settings.network.WebViewPage
-import com.junkfood.seal.ui.page.settings.sealplus.SealPlusExtrasPage
+import com.junkfood.seal.ui.page.settings.extras.TrawlExtrasPage
 import com.junkfood.seal.ui.page.settings.security.SecuritySettingsPage
 import com.junkfood.seal.ui.page.settings.troubleshooting.TroubleShootingPage
 import com.junkfood.seal.ui.page.videolist.VideoListPage
@@ -95,11 +97,6 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
     val context = LocalContext.current
     val view = LocalView.current
     val windowWidth = LocalWindowWidthState.current
-    val sheetState by dialogViewModel.sheetStateFlow.collectAsStateWithLifecycle()
-    // The sheet's VALUE, not just its state. See the pop-to-Home effect below: the state alone
-    // cannot say whether the sheet is actually on screen, and acting on it when it is not is
-    // what pinned the whole app to Home.
-    val sheetValue by dialogViewModel.sheetValueFlow.collectAsStateWithLifecycle()
     val cookiesViewModel: CookiesViewModel = koinViewModel()
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
@@ -115,31 +112,6 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
         }
     }
 
-    // The configure sheet belongs on Home, so a link arriving from a share sheet while the user
-    // is somewhere else pops back there first.
-    //
-    // THIS WAS THE "STUCK ON THE MAIN PAGE" BUG, and it was two mistakes compounding.
-    //
-    // First, the pop was a bare call in the composable body, so it re-ran on EVERY
-    // recomposition rather than once when the condition became true. Second, hideDialog() only
-    // sets the sheet VALUE to Hidden -- it deliberately leaves sheetState as Configure(urlList)
-    // so re-opening the sheet restores what you were configuring. Together that meant: once you
-    // had opened a link this session, `sheetState is Configure` stayed true forever, and every
-    // attempt to reach Settings was undone a frame after the switcher animated. The animation
-    // was real; the navigation was being reverted behind it.
-    //
-    // Keyed on both, and guarded on the sheet actually being expanded, so the pop happens when
-    // the sheet genuinely appears and at no other time.
-    LaunchedEffect(sheetState, sheetValue) {
-        if (
-            sheetValue is DownloadDialogViewModel.SheetValue.Expanded &&
-                sheetState is DownloadDialogViewModel.SheetState.Configure &&
-                navController.currentDestination?.route != Route.HOME
-        ) {
-            navController.popBackStack(route = Route.HOME, inclusive = false, saveState = true)
-        }
-    }
-
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
     var currentTopDestination by rememberSaveable { mutableStateOf(currentRoute) }
 
@@ -148,6 +120,9 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
             currentTopDestination = currentRoute
         }
     }
+
+    // Over every screen, so a download started from Links or a share leaves the screen where it is.
+    DownloadSheetHost(dialogViewModel)
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         NavigationDrawer(
@@ -351,7 +326,10 @@ fun NavGraphBuilder.settingsGraph(
             SettingsPage(onNavigateBack = onNavigateBack, onNavigateTo = onNavigateTo)
         }
         animatedComposable(Route.GENERAL_DOWNLOAD_PREFERENCES) {
-            GeneralDownloadPreferences(onNavigateBack = { onNavigateBack() }) {
+            GeneralDownloadPreferences(
+                onNavigateBack = { onNavigateBack() },
+                navigateToDirectSites = { onNavigateTo(Route.DIRECT_SITES) },
+            ) {
                 onNavigateTo(Route.TEMPLATE)
             }
         }
@@ -366,7 +344,6 @@ fun NavGraphBuilder.settingsGraph(
                 onNavigateBack = onNavigateBack,
                 onNavigateToCreditsPage = { onNavigateTo(Route.CREDITS) },
                 onNavigateToUpdatePage = { onNavigateTo(Route.AUTO_UPDATE) },
-                onNavigateToOnboarding = { onNavigateTo(Route.ONBOARDING) },
             )
         }
         animatedComposable(Route.CREDITS) { CreditsPage(onNavigateBack) }
@@ -412,8 +389,9 @@ fun NavGraphBuilder.settingsGraph(
                 CookieManager.getInstance().flush()
             }
         }
-        animatedComposable(Route.SEALPLUS_EXTRAS) {
-            SealPlusExtrasPage(
+        animatedComposable(Route.DIRECT_SITES) { DirectSitesPage(onNavigateBack = onNavigateBack) }
+        animatedComposable(Route.TRAWL_EXTRAS) {
+            TrawlExtrasPage(
                 onNavigateBack = onNavigateBack,
                 onNavigateToSecurity = { onNavigateTo(Route.SECURITY_SETTINGS) },
                 onNavigateToHiddenContent = { onNavigateTo(Route.HIDDEN_CONTENT) },

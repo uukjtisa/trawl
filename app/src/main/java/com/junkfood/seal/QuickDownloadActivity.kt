@@ -1,5 +1,8 @@
 package com.junkfood.seal
 
+// Modified by the Trawl project on 2026-12-22 (GPL-3.0 section 5(a)).
+// Changes: holds the download service through DownloadKeepAlive while the sheet is open.
+
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.junkfood.seal.download.DownloadKeepAlive
+import com.junkfood.seal.ui.page.downloadv2.configure.BeforeDownload
 import com.junkfood.seal.ui.common.LocalDarkTheme
 import com.junkfood.seal.ui.common.SettingsProvider
 import com.junkfood.seal.ui.common.ThemedToastHost
@@ -63,6 +68,14 @@ class QuickDownloadActivity : ComponentActivity() {
         }
     }
 
+    /** One per sheet: closing the first of two shares must not let go for the second. */
+    private val keepAliveOwner = "${DownloadKeepAlive.QUICK_SHEET}:${System.identityHashCode(this)}"
+
+    override fun onDestroy() {
+        DownloadKeepAlive.release(keepAliveOwner)
+        super.onDestroy()
+    }
+
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class, ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -75,7 +88,9 @@ class QuickDownloadActivity : ComponentActivity() {
 
         // Foreground promotion has to happen while this activity is still on screen. It
         // finishes as soon as the download is queued, and after that the promotion is refused.
-        App.startServiceFromForeground()
+        // The queue takes its own hold before this one's grace runs out; a sheet closed without
+        // downloading lets the service go instead of leaving its notification up.
+        DownloadKeepAlive.hold(keepAliveOwner)
 
         enableEdgeToEdge()
 
@@ -156,6 +171,13 @@ class QuickDownloadActivity : ComponentActivity() {
                             )
 
                         SelectionState.Idle -> {}
+                        is SelectionState.PostSelection,
+                        is SelectionState.AlreadyDownloaded ->
+                            BeforeDownload(
+                                state = selectionState,
+                                onActionPost = { viewModel.postAction(it) },
+                                onDone = { finish() },
+                            )
                         is SelectionState.PlaylistSelection -> {
                             PlaylistSelectionPage(
                                 state = selectionState,

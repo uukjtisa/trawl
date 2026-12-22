@@ -383,6 +383,8 @@ fun BubbleDropTarget(ui: BubbleUi) {
 @Composable
 fun BubblePanel(
     onAction: (String, BubbleAction) -> Unit,
+    onRetryFailed: () -> Unit,
+    onClear: () -> Unit,
     onDownload: (String) -> Unit,
     onReadClipboard: () -> String,
     onInputFocus: (Boolean) -> Unit,
@@ -432,7 +434,11 @@ fun BubblePanel(
                 )
                 Text(
                     text =
-                        if (live.isEmpty()) stringResource(R.string.bubble_all_done)
+                        if (live.isEmpty()) {
+                            val failed = tasks.count { it.state == BubbleTaskState.ERROR }
+                            if (failed > 0) stringResource(R.string.bubble_failed, failed)
+                            else stringResource(R.string.bubble_all_done)
+                        }
                         else stringResource(R.string.bubble_downloading, live.size),
                     fontSize = 13.sp,
                     fontWeight = FontWeight(650),
@@ -589,6 +595,33 @@ fun BubblePanel(
                             .verticalScroll(rememberScrollState())
                 ) {
                     tasks.forEach { task -> BubbleTaskRow(task, onAction) }
+                }
+                val failed = tasks.count { it.state == BubbleTaskState.ERROR }
+                val settled = tasks.count { it.settled }
+                // Only the ones with something to do: a dead button here costs a row of a small
+                // window.
+                if (settled > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (failed > 0) {
+                            FootButton(
+                                text = stringResource(R.string.bubble_retry_failed, failed),
+                                color = scheme.primary,
+                                border = scheme.primary.copy(alpha = 0.35f),
+                                onClick = onRetryFailed,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        FootButton(
+                            text = stringResource(R.string.clear),
+                            color = scheme.onSurfaceVariant,
+                            border = scheme.outline,
+                            onClick = onClear,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
 

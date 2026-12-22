@@ -24,6 +24,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.junkfood.seal.ui.component.platformLabel
+import com.junkfood.seal.util.MediaKind
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
@@ -66,7 +74,6 @@ import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.em
@@ -99,7 +106,25 @@ private data class LinkEntry(
     val info: DownloadedVideoInfo,
     val status: LinkStatus,
     val dateMillis: Long,
+    val bytes: Long,
+    val kind: MediaKind,
+    val site: String,
 )
+
+/** The order of the list. Only the two date orders are grouped by day. */
+enum class LinkSort(val labelRes: Int) {
+    NEWEST(R.string.sort_newest),
+    OLDEST(R.string.sort_oldest),
+    LARGEST(R.string.sort_largest),
+    NAME(R.string.sort_name),
+}
+
+private fun MediaKind.labelRes(): Int =
+    when (this) {
+        MediaKind.VIDEO -> R.string.video
+        MediaKind.AUDIO -> R.string.audio
+        MediaKind.PICTURE -> R.string.picture
+    }
 
 enum class LinkFilter(val labelRes: Int) {
     ALL(R.string.filter_all),
@@ -118,13 +143,20 @@ enum class LinkFilter(val labelRes: Int) {
 @Composable
 fun LinksHistoryPage(onNavigateBack: () -> Unit, onRedownload: (String) -> Unit) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
-    var query by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(LinkFilter.ALL) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf(LinkFilter.ALL) }
+    var site by rememberSaveable { mutableStateOf<String?>(null) }
+    var kind by rememberSaveable { mutableStateOf<MediaKind?>(null) }
+    var sort by rememberSaveable { mutableStateOf(LinkSort.NEWEST) }
+    // Held here, not inside the list's own branch, so the place survives the list being rebuilt
+    // when a re-download finishes. It goes only when the person leaves the screen.
+    val listState = rememberLazyListState()
 
     val entries by
         produceState(initialValue = emptyList<LinkEntry>()) {
-            val history = DatabaseUtil.getVisibleDownloadHistoryFlow().first()
-            value =
+            // Followed, not read once: a finished re-download turns its row to Saved in place.
+            DatabaseUtil.getVisibleDownloadHistoryFlow().collect { history ->
+              value =
                 withContext(Dispatchers.IO) {
                     history.map { info ->
                         val file = info.videoPath.takeIf { it.isNotBlank() }?.let { File(it) }
@@ -137,13 +169,17 @@ fun LinksHistoryPage(onNavigateBack: () -> Unit, onRedownload: (String) -> Unit)
                             dateMillis =
                                 if (exists) runCatching { file!!.lastModified() }.getOrDefault(0L)
                                 else 0L,
+                            bytes = if (exists) file!!.length() else 0L,
+                            kind = MediaKind.of(info.videoPath),
+                            site = platformLabel(info.videoUrl),
                         )
                     }
                 }
+            }
         }
 
     val visible =
-        remember(entries, query, filter) {
+        remember(entries, query, filter, site, kind) {
             entries.filter { e ->
                 val matchesFilter =
                     when (filter) {
@@ -157,20 +193,34 @@ fun LinksHistoryPage(onNavigateBack: () -> Unit, onRedownload: (String) -> Unit)
                         e.info.videoTitle.contains(q, ignoreCase = true) ||
                         e.info.videoAuthor.contains(q, ignoreCase = true) ||
                         e.info.videoUrl.contains(q, ignoreCase = true)
-                matchesFilter && matchesQuery
+                matchesFilter &&
+                    matchesQuery &&
+                    (site == null || e.site == site) &&
+                    (kind == null || e.kind == kind)
             }
         }
 
     // Grouped by calendar day, newest first, so a long history reads as a timeline instead of an
     // undifferentiated wall.
     val grouped =
-        remember(visible) {
+        remember(visible, sort) {
             visible
                 // By row id: autoincrement, so it is insertion order, and it stays correct for
                 // rows whose file has since been deleted. Sorting by a date derived from a
                 // missing file cannot.
-                .sortedByDescending { it.info.id }
-                .groupBy { dayKey(it.dateMillis) ?: EARLIER }
+                .let { list ->
+                    when (sort) {
+                        LinkSort.NEWEST -> list.sortedByDescending { it.info.id }
+                        LinkSort.OLDEST -> list.sortedBy { it.info.id }
+                        LinkSort.LARGEST -> list.sortedByDescending { it.bytes }
+                        LinkSort.NAME -> list.sortedBy { it.info.videoTitle.lowercase() }
+                    }
+                }
+                .groupBy {
+                    if (sort == LinkSort.NEWEST || sort == LinkSort.OLDEST) {
+                        dayKey(it.dateMillis) ?: EARLIER
+                    } else ""
+                }
         }
 
     Scaffold(
@@ -196,20 +246,83 @@ fun LinksHistoryPage(onNavigateBack: () -> Unit, onRedownload: (String) -> Unit)
                 }
             }
 
+            if (entries.isNotEmpty()) {
+                val sites =
+                    remember(entries) {
+                        entries.groupingBy { it.site }.eachCount().entries.sortedByDescending { it.value }
+                    }
+                Row(
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(start = 18.dp, end = 18.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    FilterMenu(
+                        label = site ?: stringResource(R.string.filter_site),
+                        active = site != null,
+                        options =
+                            listOf<Pair<String?, String>>(null to stringResource(R.string.filter_all)) +
+                                sites.map { it.key to "${it.key} (${it.value})" },
+                        onPick = { site = it },
+                    )
+                    FilterMenu(
+                        label = stringResource(kind?.labelRes() ?: R.string.filter_type),
+                        active = kind != null,
+                        options =
+                            listOf<Pair<MediaKind?, String>>(null to stringResource(R.string.filter_all)) +
+                                MediaKind.entries.map { it to stringResource(it.labelRes()) },
+                        onPick = { kind = it },
+                    )
+                    FilterMenu(
+                        label = stringResource(sort.labelRes),
+                        active = sort != LinkSort.NEWEST,
+                        options = LinkSort.entries.map { it to stringResource(it.labelRes) },
+                        onPick = { sort = it },
+                    )
+                }
+            }
+
             if (visible.isEmpty()) {
                 EmptyLinks(hasHistory = entries.isNotEmpty())
             } else {
                 LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     grouped.forEach { (day, rows) ->
-                        item(key = "h-$day") { DayHeader(day) }
+                        if (day.isNotEmpty()) item(key = "h-$day") { DayHeader(day) }
                         items(rows, key = { it.info.id }) { entry ->
                             LinkRow(entry) { onRedownload(entry.info.videoUrl) }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** A chip that opens its choices. Same chip as the row above it, with an arrow. */
+@Composable
+private fun <T> FilterMenu(
+    label: String,
+    active: Boolean,
+    options: List<Pair<T, String>>,
+    onPick: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        QualityChip(label = "$label \u25BE", selected = active) { open = true }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            options.forEach { (value, text) ->
+                DropdownMenuItem(
+                    text = { Text(text) },
+                    onClick = {
+                        onPick(value)
+                        open = false
+                    },
+                )
             }
         }
     }

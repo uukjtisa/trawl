@@ -3,6 +3,7 @@ package com.junkfood.seal.util
 // Modified by the Trawl project on 2026-08-25 (GPL-3.0 section 5(a)).
 // Changes: download and private directories renamed SealPlus -> Trawl. Safe to change
 // outright rather than migrate: the applicationId changed too, so every install is new.
+// Modified 2026-12-22: a download opens in Filet by its real path when Filet is installed.
 
 import android.content.ClipData
 import android.content.Context
@@ -86,8 +87,47 @@ object FileUtil {
         }
     }
 
+    /** Release first; his own phone runs the debug one. Both are declared in the manifest. */
+    private val FILET_PACKAGES = listOf("dev.niccc2007.filet", "dev.niccc2007.filet.debug")
+
+    /**
+     * Opens the file in Filet by its real path on disk, not through a content:// share: a share
+     * has the other app copy the file into its cache and show the copy, away from the folder the
+     * download is in. Filet lands in that folder with the file open.
+     *
+     * Null when Filet is not installed, or when Filet could not read the path itself: anything
+     * under Android/data or in Trawl's own storage is private to Trawl.
+     */
+    private fun createFiletIntent(path: String): Intent? {
+        val file = File(realPathOf(path) ?: return null)
+        val absolute = file.absolutePath
+        if (!absolute.startsWith("/storage/") || "/Android/data/" in absolute || !file.exists()) {
+            return null
+        }
+        return FILET_PACKAGES.firstNotNullOfOrNull { pkg ->
+            Intent()
+                .setClassName(pkg, "dev.niccc2007.filet.MainActivity")
+                .putExtra("filet.target", "local://$absolute")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .takeIf { it.resolveActivity(context.packageManager) != null }
+        }
+    }
+
+    /** The path behind an SD card's document URI, or [path] itself when it already is one. */
+    private fun realPathOf(path: String): String? {
+        if (!path.startsWith("content://")) return path
+        val uri = Uri.parse(path)
+        if (uri.authority != "com.android.externalstorage.documents") return null
+        val id = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return null
+        val volume = id.substringBefore(':')
+        val rest = id.substringAfter(':', "")
+        return if (volume == "primary") {
+            File(Environment.getExternalStorageDirectory(), rest).path
+        } else "/storage/$volume/$rest"
+    }
+
     fun createIntentForOpeningFile(path: String?): Intent? =
-        createIntentForFile(path)?.let {
+        path?.let(::createFiletIntent) ?: createIntentForFile(path)?.let {
             it.apply {
                 action = (Intent.ACTION_VIEW)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -154,6 +194,10 @@ object FileUtil {
                     it.contains(Regex(THUMBNAIL_REGEX)) || it.contains(Regex(SUBTITLE_REGEX))
                 }
             }
+
+    /** Tells the gallery and the music library about files Trawl wrote itself. */
+    fun scanFiles(paths: List<String>) =
+        MediaScannerConnection.scanFile(context, paths.toTypedArray(), null, null)
 
     fun scanDownloadDirectoryToMediaLibrary(downloadDir: String) =
         File(downloadDir)

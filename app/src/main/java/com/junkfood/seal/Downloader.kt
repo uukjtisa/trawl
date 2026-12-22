@@ -1,5 +1,8 @@
 package com.junkfood.seal
 
+// Modified by the Trawl project on 2026-12-22 (GPL-3.0 section 5(a)).
+// Changes: keeps itself alive through DownloadKeepAlive instead of stopping the shared service.
+
 import android.app.PendingIntent
 import android.util.Log
 import androidx.annotation.CheckResult
@@ -10,9 +13,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import com.junkfood.seal.App.Companion.applicationScope
 import com.junkfood.seal.App.Companion.context
-import com.junkfood.seal.App.Companion.startService
-import com.junkfood.seal.App.Companion.stopService
 import com.junkfood.seal.database.objects.CommandTemplate
+import com.junkfood.seal.download.DownloadKeepAlive
 import com.junkfood.seal.util.COMMAND_DIRECTORY
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.FileUtil
@@ -177,7 +179,12 @@ object Downloader {
                 .combine(mutableQuickDownloadCount) { isRunning, cnt ->
                     if (!isRunning) cnt > 0 else true
                 }
-                .collect { if (it) startService() else stopService() }
+                .collect {
+                    // Its own hold, never the service itself: this idle check used to stop the
+                    // service under the queue's running downloads.
+                    if (it) DownloadKeepAlive.hold(DownloadKeepAlive.LEGACY)
+                    else DownloadKeepAlive.release(DownloadKeepAlive.LEGACY)
+                }
         }
     }
 
@@ -429,9 +436,10 @@ object Downloader {
                             if (this != null)
                                 PendingIntent.getActivity(
                                     context,
-                                    0,
+                                    notificationId,
                                     this,
-                                    PendingIntent.FLAG_IMMUTABLE,
+                                    PendingIntent.FLAG_IMMUTABLE or
+                                        PendingIntent.FLAG_UPDATE_CURRENT,
                                 )
                             else null,
                     )

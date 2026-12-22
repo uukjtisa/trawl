@@ -236,6 +236,15 @@ object DatabaseUtil {
                         File(info.videoPath).nameWithoutExtension.ifEmpty { info.videoTitle }
                     FileUtil.deleteTempFilesForTask(baseName, info.videoId)
                     FileUtil.deleteFile(info.videoPath)
+                    // One row stands for a post's whole folder. Only files named the way PostSaver
+                    // names them go, and the folder only once it is empty.
+                    val folder = File(info.videoPath).parentFile
+                    if (info.extractor == TRAWL_POST && folder?.name?.endsWith("[${info.videoId}]") == true) {
+                        folder
+                            .listFiles { f -> f.name.matches(Regex("""(\d{2,}|song)\.\w+""")) }
+                            ?.forEach { it.delete() }
+                        folder.delete()
+                    }
                 }
             }
         }

@@ -348,7 +348,7 @@ fun DownloadPageV2(
             )
         }
 
-        DownloadDialogViewModel.SelectionState.Idle -> {}
+        else -> {}
     }
 }
 

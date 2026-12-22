@@ -1,10 +1,14 @@
 package com.junkfood.seal.download
 
+// Modified by the Trawl project on 2026-12-21 (GPL-3.0 section 5(a)).
+// Changes: a failed task keeps its error message across a restart.
+
 import com.junkfood.seal.database.objects.CommandTemplate
 import com.junkfood.seal.download.Task.TypeInfo
 import com.junkfood.seal.download.Task.ViewState
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.Format
+import com.junkfood.seal.util.PostItem
 import com.junkfood.seal.util.VideoInfo
 import com.junkfood.seal.util.toHttpsUrl
 import kotlinx.coroutines.Job
@@ -18,6 +22,8 @@ private val TypeInfo.id: String
             is TypeInfo.CustomCommand -> "${template.id}_${template.name}"
             is TypeInfo.Playlist -> "$index"
             TypeInfo.URL -> ""
+            is TypeInfo.Post -> "post"
+            is TypeInfo.ExtractAudio -> "audio_$path"
         }
 
 private fun makeId(url: String, type: TypeInfo, preferences: DownloadUtil.DownloadPreferences): String =
@@ -51,6 +57,31 @@ data class Task(
         @Serializable data class CustomCommand(val template: CommandTemplate) : TypeInfo
 
         @Serializable data object URL : TypeInfo
+
+        /** The picked pictures and clips of a post. Saved by PostSaver, not yt-dlp. */
+        @Serializable
+        data class Post(
+            val postId: String,
+            val title: String,
+            val uploader: String,
+            val thumbnail: String?,
+            val headers: Map<String, String>,
+            val items: List<PostItem>,
+            val music: String? = null,
+            /** One video of the pictures over the song, instead of the files. */
+            val slideshow: Boolean = false,
+        ) : TypeInfo
+
+        /** The sound of a video that is already on the phone. */
+        @Serializable
+        data class ExtractAudio(
+            val path: String,
+            val title: String,
+            val uploader: String,
+            val thumbnail: String?,
+            val format: Int,
+            val bitrate: Int,
+        ) : TypeInfo
     }
 
     @Serializable
@@ -107,11 +138,25 @@ data class Task(
         data class Canceled(override val action: RestartableAction, val progress: Float? = null) :
             DownloadState, Restartable
 
+        /**
+         * The message is stored, not only the throwable: the throwable cannot be serialized, so
+         * before 2026-12-21 a failed download restored after a restart had an empty Details sheet
+         * and an empty "Copy error report". [throwable] stays for the callers that read it.
+         */
         @Serializable
         data class Error(
-            @Transient val throwable: Throwable = Throwable(),
             override val action: RestartableAction,
-        ) : DownloadState, Restartable
+            val message: String = "",
+            @Transient private val cause: Throwable? = null,
+        ) : DownloadState, Restartable {
+            constructor(
+                throwable: Throwable,
+                action: RestartableAction,
+            ) : this(action, throwable.message.orEmpty().take(MAX_ERROR_CHARS), throwable)
+
+            val throwable: Throwable
+                get() = cause ?: Throwable(message)
+        }
 
         @Serializable data class Completed(val filePath: String?) : DownloadState
 
@@ -179,5 +224,7 @@ data class Task(
 
     companion object {
         private const val PROGRESS_INDETERMINATE = -1f
+        // The task list backup is one MMKV value; a yt-dlp stderr dump can run to pages.
+        private const val MAX_ERROR_CHARS = 4_000
     }
 }

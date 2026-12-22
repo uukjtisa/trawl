@@ -70,6 +70,9 @@ fun CreditsPage(onNavigateBack: () -> Unit) {
 
     val creditsList =
         listOf(
+            // The two apps Trawl is built from. Never removed, never below anything else.
+            Credit("Seal, by JunkFood02", GPL_V3, "https://github.com/JunkFood02/Seal"),
+            Credit("Seal Plus, by MaheshTechnicals", GPL_V3, "https://github.com/MaheshTechnicals/Sealplus"),
             Credit("yt-dlp", UNLICENSE, ytdlpUrl),
             Credit("Read You", GPL_V3, readYou),
             Credit("youtubedl-android", GPL_V3, youtubedlAndroidUrl),

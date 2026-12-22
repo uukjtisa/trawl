@@ -63,6 +63,10 @@
             to the generic Settings page instead of opening the OEM-specific battery screen.
         -->
 
+        <!-- Filet: a finished download opens in it by its real path (FileUtil) -->
+        <package android:name="dev.niccc2007.filet" />
+        <package android:name="dev.niccc2007.filet.debug" />
+
         <!-- Xiaomi / MIUI / Redmi / POCO -->
         <package android:name="com.miui.securitycenter" />
         <package android:name="com.miui.powerkeeper" />
@@ -141,6 +145,32 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Floating download progress overlay" />
         </service>
+
+        <!-- A playlist file (M3U8), from Filet or anywhere: its songs are downloaded as audio. -->
+        <activity
+            android:name=".PlaylistImportActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/playlist_import"
+            android:theme="@style/Theme.Trawl.Dialog">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="audio/x-mpegurl" />
+                <data android:mimeType="audio/mpegurl" />
+                <data android:mimeType="application/x-mpegurl" />
+                <data android:mimeType="application/vnd.apple.mpegurl" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/x-mpegurl" />
+                <data android:mimeType="audio/mpegurl" />
+                <data android:mimeType="application/x-mpegurl" />
+                <data android:mimeType="application/vnd.apple.mpegurl" />
+            </intent-filter>
+        </activity>
 
         <service
             android:name=".DownloadService"

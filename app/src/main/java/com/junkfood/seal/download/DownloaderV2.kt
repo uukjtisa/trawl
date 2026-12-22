@@ -2,13 +2,15 @@ package com.junkfood.seal.download
 
 // Modified by the Trawl project on 2026-08-25 (GPL-3.0 section 5(a)).
 // Changes: wake lock tag renamed to Trawl (surfaces in battery diagnostics).
+// Modified 2026-12-22: the service, wake and Wi-Fi locks moved to DownloadKeepAlive; queue
+// decisions are serialised; a removed or stale task can no longer crash the app; tasks cut off
+// by a kill resume on the next start; link lookups are capped; retryAllFailed.
 
 import android.app.PendingIntent
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.os.PowerManager
 import android.util.Log
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.snapshotFlow
@@ -28,16 +30,22 @@ import com.junkfood.seal.download.Task.RestartableAction.Download
 import com.junkfood.seal.download.Task.RestartableAction.FetchInfo
 import com.junkfood.seal.download.Task.TypeInfo
 import com.junkfood.seal.download.Task.PauseReason
+import com.junkfood.seal.util.AudioTools
 import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.PostSaver
 import com.junkfood.seal.util.FileUtil
+import com.junkfood.seal.util.LAST_EXIT_CRASHED
 import com.junkfood.seal.util.MAX_CONCURRENT_DOWNLOADS
 import com.junkfood.seal.util.NotificationUtil
 import com.junkfood.seal.util.PreferenceUtil
+import com.junkfood.seal.util.PreferenceUtil.getBoolean
 import com.junkfood.seal.util.PreferenceUtil.getInt
+import com.junkfood.seal.util.PreferenceUtil.updateBoolean
 import com.junkfood.seal.util.VideoInfo
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlin.collections.set
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
@@ -46,6 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import com.junkfood.seal.util.TrawlLog
@@ -74,6 +83,14 @@ interface DownloaderV2 {
     }
 
     fun restart(task: Task)
+
+    /** Restarts every failed task and says how many. The one owner behind every "Retry all". */
+    fun retryAllFailed(): Int {
+        val failed =
+            getTaskStateMap().toMap().filterValues { it.downloadState is Error }.keys
+        failed.forEach { restart(it) }
+        return failed.size
+    }
 
     /** Enqueue a [Task] with an empty [Task.State] */
     fun enqueue(task: Task)
@@ -136,32 +153,10 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     private var networkPauseJob: Job? = null
     @Volatile private var networkDegradedAtMs: Long = 0L
 
-    // Held only while at least one task is Running/FetchingInfo. Without this, Doze mode can
-    // suspend the CPU mid-download even while the foreground service notification is showing —
-    // the yt-dlp process gets frozen (not killed) and the download stalls or eventually errors
-    // out. Reopening the app wakes the CPU again, which is why "resume" appears to fix it: the
-    // real fix is holding the CPU awake for the download's duration in the first place.
-    private val wakeLock: PowerManager.WakeLock by lazy {
-        val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as PowerManager
-        powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Trawl::DownloadWakeLock")
-            .apply { setReferenceCounted(false) }
-    }
-
-    private fun acquireDownloadWakeLock() {
-        runCatching {
-            if (!wakeLock.isHeld) {
-                // Safety timeout (2h) in case a task gets stuck in Running without transitioning
-                // out — prevents an indefinitely-held wake lock from draining the battery.
-                wakeLock.acquire(2 * 60 * 60 * 1000L)
-            }
-        }
-    }
-
-    private fun releaseDownloadWakeLock() {
-        runCatching {
-            if (wakeLock.isHeld) wakeLock.release()
-        }
-    }
+    // One decision at a time. doYourWork() is reached from the state collector and from the
+    // network callbacks' binder threads; two at once could both pick the same waiting task, and
+    // the second start used to throw and take the app down.
+    private val workLock = Any()
 
     companion object {
         private const val MAX_AUTO_RETRIES = 3
@@ -184,6 +179,10 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         // the main thread to service input in between updates.
         private const val PROGRESS_UI_UPDATE_THROTTLE_MS = 200L
         private const val PROGRESS_NOTIFICATION_THROTTLE_MS = 750L
+
+        // Each link lookup is its own Python process on top of the downloads' own; ten shared
+        // links used to mean ten at once, which is what the memory killer took the app for.
+        private const val MAX_CONCURRENT_INFO_LOOKUPS = 2
     }
     private val snapshotFlow = snapshotFlow { taskStateMap.toMap() }
 
@@ -230,16 +229,11 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                 .map { map -> map.mapValues { (_, state) -> state.downloadState::class } }
                 .distinctUntilChanged()
                 .onEach { doYourWork() }
-                .map { it.values.count { cls -> cls == Running::class || cls == FetchingInfo::class } }
+                .map { it.values.toSet() }
                 .distinctUntilChanged()
-                .collect { activeCount ->
-                    if (activeCount > 0) {
-                        App.startService()
-                        acquireDownloadWakeLock()
-                    } else {
-                        App.stopService()
-                        releaseDownloadWakeLock()
-                    }
+                .collect { states ->
+                    if (hasUnfinishedWork(states)) DownloadKeepAlive.hold(DownloadKeepAlive.QUEUE)
+                    else DownloadKeepAlive.release(DownloadKeepAlive.QUEUE)
                 }
         }
 
@@ -276,25 +270,48 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         }
     }
 
+    /**
+     * Waiting tasks count as work, not only running ones: between "info fetched" and "download
+     * started" there used to be nothing running, and the service was stopped in that gap. A task
+     * waiting only for its network does not count; the network callback starts it.
+     */
+    private fun hasUnfinishedWork(states: Set<kotlin.reflect.KClass<out DownloadState>>): Boolean =
+        Running::class in states ||
+            FetchingInfo::class in states ||
+            ((ReadyWithInfo::class in states || Idle::class in states) &&
+                PreferenceUtil.isNetworkAvailableForDownload())
+
+    /**
+     * A task that was working when the process died goes on where it was. Unless the app crashed:
+     * then it waits for a tap, so a download that crashes Trawl cannot crash it again on every
+     * start.
+     */
     private fun enqueueFromBackup() {
+        val crashed = LAST_EXIT_CRASHED.getBoolean()
+        if (crashed) LAST_EXIT_CRASHED.updateBoolean(false)
         val taskList =
             PreferenceUtil.decodeTaskListBackup()
                 .filter { it.value.downloadState !is Completed }
-                .mapValues { (_, state) ->
+                .mapValues { (task, state) ->
                     val preState = state.downloadState
                     val downloadState =
                         when (preState) {
                             is FetchingInfo,
-                            Idle -> {
-                                Canceled(action = FetchInfo)
-                            }
-                            is Running -> {
-                                Paused(action = Download, progress = preState.progress)
-                            }
+                            Idle -> if (crashed) Canceled(action = FetchInfo) else Idle
+                            is Running ->
+                                if (crashed) {
+                                    Paused(action = Download, progress = preState.progress)
+                                } else {
+                                    if (preState.progress >= 0f) {
+                                        resumedProgressMap[task.id] = preState.progress
+                                    }
+                                    if (state.videoInfo != null) ReadyWithInfo else Idle
+                                }
 
-                            ReadyWithInfo -> {
-                                Paused(action = Download, progress = null)
-                            }
+                            ReadyWithInfo ->
+                                if (crashed) Paused(action = Download, progress = null)
+                                else if (state.videoInfo != null) ReadyWithInfo
+                                else Idle
                             is Paused -> {
                                 // Keep paused state on restart
                                 preState
@@ -330,13 +347,8 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
      *
      * @return true if the task was removed
      */
-    override fun remove(task: Task): Boolean {
-        if (taskStateMap.contains(task)) {
-            taskStateMap.remove(task)
-            return true
-        }
-        return false
-    }
+    override fun remove(task: Task): Boolean =
+        synchronized(taskStateMap) { taskStateMap.remove(task) != null }
 
     override fun cancel(task: Task): Boolean = task.cancelImpl()
 
@@ -352,69 +364,83 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         runCatching {
             App.connectivityManager.unregisterNetworkCallback(networkCallback)
         }
-        releaseDownloadWakeLock()
     }
 
+    // A task can leave the map while its download is still writing: Home clears finished ones and
+    // the person can remove any of them. Reading a gone task used to throw from inside the
+    // download's coroutine, which took the whole app down ("it crashes when im downloading too
+    // many things at once"). A gone task now reads as cancelled, and writing to it does nothing.
     private var Task.state: Task.State
-        get() = taskStateMap[this]!!
+        get() =
+            taskStateMap[this]
+                ?: Task.State(
+                    Canceled(action = Download),
+                    null,
+                    Task.ViewState(url = url, title = url),
+                )
         set(value) {
-            taskStateMap[this] = value
+            synchronized(taskStateMap) {
+                if (taskStateMap.containsKey(this)) taskStateMap[this] = value
+            }
         }
 
     private var Task.downloadState: DownloadState
         get() = state.downloadState
         set(value) {
-            val prevState = state
-            taskStateMap[this] = prevState.copy(downloadState = value)
+            state = state.copy(downloadState = value)
         }
 
     private var Task.info: VideoInfo?
         get() = state.videoInfo
         set(value) {
-            val prevState = state
-            taskStateMap[this] = prevState.copy(videoInfo = value)
+            state = state.copy(videoInfo = value)
         }
 
     private var Task.viewState: Task.ViewState
         get() = state.viewState
         set(value) {
-            val prevState = state
-            taskStateMap[this] = prevState.copy(viewState = value)
+            state = state.copy(viewState = value)
         }
 
     private val Task.notificationId: Int
         get() = id.hashCode()
 
-    /** Processes pending tasks, prioritizing downloads. */
+    /** Starts waiting tasks while there is room, downloads before link lookups. */
     private fun doYourWork() {
-        // Respect WiFi-only / mobile-only restriction set in Network settings.
-        if (!PreferenceUtil.isNetworkAvailableForDownload()) return
-        val maxConcurrency = MAX_CONCURRENT_DOWNLOADS.getInt()
-        val effectiveLimit = if (maxConcurrency == 0) Int.MAX_VALUE else maxConcurrency
-        if (taskStateMap.countRunning() >= effectiveLimit) return
-
-        taskStateMap.entries
-            .sortedBy { (_, state) -> state.downloadState }
-            .firstOrNull { (_, state) ->
-                state.downloadState == ReadyWithInfo || state.downloadState == Idle
+        synchronized(workLock) {
+            // Respect WiFi-only / mobile-only restriction set in Network settings.
+            if (!PreferenceUtil.isNetworkAvailableForDownload()) return
+            val maxConcurrency = MAX_CONCURRENT_DOWNLOADS.getInt()
+            val limit = if (maxConcurrency <= 0) Int.MAX_VALUE else maxConcurrency
+            while (true) {
+                val tasks = taskStateMap.toMap()
+                if (tasks.countRunning() >= limit) return
+                val lookups = tasks.count { it.value.downloadState is FetchingInfo }
+                val (task, state) =
+                    tasks.entries
+                        .filter { (_, state) ->
+                            state.downloadState == ReadyWithInfo ||
+                                state.downloadState == Idle &&
+                                    lookups < MAX_CONCURRENT_INFO_LOOKUPS
+                        }
+                        .minWithOrNull(
+                            compareBy<Map.Entry<Task, Task.State>> { it.value.downloadState }
+                                .thenBy { it.key }
+                        ) ?: return
+                if (state.downloadState == Idle) task.prepare() else task.download()
+                // Nothing moved: stop rather than spin.
+                if (taskStateMap[task]?.downloadState == state.downloadState) return
             }
-            ?.let { (task, state) ->
-                when (state.downloadState) {
-                    Idle -> task.prepare()
-                    ReadyWithInfo -> task.download()
-                    else -> {
-                        throw IllegalStateException()
-                    }
-                }
-            }
+        }
     }
 
     private fun Task.prepare() {
-        check(downloadState == Idle)
-        if (type is TypeInfo.CustomCommand) {
-            execute()
-        } else {
-            fetchInfo()
+        if (downloadState != Idle) return
+        when (type) {
+            is TypeInfo.CustomCommand -> execute()
+            is TypeInfo.Post,
+            is TypeInfo.ExtractAudio -> runLocal()
+            else -> fetchInfo()
         }
     }
 
@@ -503,12 +529,14 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     }
 
     private fun Task.fetchInfo() {
-        check(downloadState == Idle)
+        if (downloadState != Idle) return
         val task = this
         val taskInfo = task.type
         val playlistIndex = if (taskInfo is TypeInfo.Playlist) taskInfo.index else null
+        // LAZY, so the state says "fetching" before the lookup can finish: a lookup that failed at
+        // once used to have its Error overwritten with FetchingInfo, a card that never moves.
         scope
-            .launch(Dispatchers.Default) {
+            .launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
                 DownloadUtil.fetchVideoInfoFromUrl(
                         url = url,
                         playlistIndex = playlistIndex,
@@ -558,17 +586,25 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                         )
                     }
             }
-            .also { job -> downloadState = FetchingInfo(job = job, taskId = id) }
+            .also { job ->
+                downloadState = FetchingInfo(job = job, taskId = id)
+                job.start()
+            }
     }
 
     private fun Task.download() {
-        check(downloadState == ReadyWithInfo && info != null)
+        if (downloadState != ReadyWithInfo) return
         if (type is TypeInfo.CustomCommand) {
             execute()
             return
         }
+        if (info == null) {
+            // Restored without its details: look the link up again instead of failing.
+            downloadState = Idle
+            return
+        }
         scope
-            .launch(Dispatchers.Default) {
+            .launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
                 // Per-download throttling state for the progress callback below. These are
                 // local to this download attempt (a fresh closure is created each time
                 // Task.download() runs, e.g. on resume/retry), so no cross-task interference.
@@ -641,18 +677,22 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                                 text = text,
                                 intent =
                                     if (this != null)
+                                        // Its own request code: two intents that differ only in
+                                        // extras count as one, and every finished download would
+                                        // open the first one's file.
                                         PendingIntent.getActivity(
                                             appContext,
-                                            0,
+                                            notificationId,
                                             this,
-                                            PendingIntent.FLAG_IMMUTABLE,
+                                            PendingIntent.FLAG_IMMUTABLE or
+                                                PendingIntent.FLAG_UPDATE_CURRENT,
                                         )
                                     else null,
                             )
                         }
                         // Write docs text file if enabled
-                        if (preferences.downloadDocs && info != null) {
-                            DownloadUtil.writeDocsTextFile(info!!)
+                        if (preferences.downloadDocs) {
+                            info?.let { DownloadUtil.writeDocsTextFile(it) }
                         }
                     }
                     .onFailure { throwable ->
@@ -740,6 +780,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                 // Restore progress if this download was resumed from a paused state
                 val initialProgress = resumedProgressMap.remove(id) ?: -1f
                 downloadState = Running(job = job, taskId = id, progress = initialProgress)
+                job.start()
             }
     }
 
@@ -778,11 +819,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                 preState.progress?.let { progress ->
                     resumedProgressMap[id] = progress
                 }
-                downloadState =
-                    when (preState.action) {
-                        Download -> ReadyWithInfo
-                        FetchInfo -> Idle
-                    }
+                downloadState = startStateFor(preState.action)
                 return true
             }
             else -> {
@@ -821,19 +858,85 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         return true
     }
 
+    /** Anything not restartable (already running, finished, removed) is left as it is. */
     private fun Task.restartImpl() {
-        when (val preState = downloadState) {
-            is DownloadState.Restartable -> {
-                downloadState =
-                    when (preState.action) {
-                        Download -> ReadyWithInfo
-                        FetchInfo -> Idle
+        val preState = downloadState
+        if (preState is DownloadState.Restartable) downloadState = startStateFor(preState.action)
+    }
+
+    /** Only a link has details to go on with. Everything else always starts from the top. */
+    private fun Task.startStateFor(action: Task.RestartableAction): DownloadState =
+        if (action == Download && (type is TypeInfo.URL || type is TypeInfo.Playlist)) ReadyWithInfo
+        else Idle
+
+    /** The jobs that need no yt-dlp: the items of a post, and the sound of a saved video. */
+    private fun Task.runLocal() {
+        val task = this
+        val work = type
+        viewState =
+            when (work) {
+                is TypeInfo.Post ->
+                    viewState.copy(title = work.title, uploader = work.uploader, thumbnailUrl = work.thumbnail)
+                is TypeInfo.ExtractAudio ->
+                    viewState.copy(title = work.title, uploader = work.uploader, thumbnailUrl = work.thumbnail)
+                else -> return
+            }
+        scope
+            .launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+                var lastUpdate = 0L
+                val result =
+                    if (work is TypeInfo.Post) {
+                        PostSaver.save(
+                            url = url,
+                            post = work,
+                            privateDirectory = preferences.privateDirectory,
+                            privateMode = preferences.privateMode,
+                            keepGoing = { isActive },
+                        ) { progress, text ->
+                            val now = System.currentTimeMillis()
+                            val state = downloadState
+                            if (state is Running && now - lastUpdate >= PROGRESS_UI_UPDATE_THROTTLE_MS) {
+                                lastUpdate = now
+                                downloadState = state.copy(progress = progress, progressText = text)
+                            }
+                        }
+                    } else AudioTools.extract(url, work as TypeInfo.ExtractAudio, preferences.privateMode)
+                // Paused or cancelled meanwhile: that state is the answer, not this one.
+                if (!isActive) return@launch
+                result
+                    .onSuccess { paths ->
+                        downloadState = Completed(paths.firstOrNull())
+                        NotificationUtil.finishNotification(
+                            notificationId,
+                            title = viewState.title,
+                            text = appContext.getString(R.string.download_finish_notification),
+                            intent =
+                                FileUtil.createIntentForOpeningFile(paths.firstOrNull())?.let {
+                                    PendingIntent.getActivity(
+                                        appContext,
+                                        notificationId,
+                                        it,
+                                        PendingIntent.FLAG_IMMUTABLE or
+                                            PendingIntent.FLAG_UPDATE_CURRENT,
+                                    )
+                                },
+                        )
+                    }
+                    .onFailure { e ->
+                        TrawlLog.e("${work::class.simpleName} failed: ${e.message}", e)
+                        downloadState = Error(throwable = e, action = Download)
+                        NotificationUtil.notifyError(
+                            title = viewState.title,
+                            textId = R.string.download_error_msg,
+                            notificationId = notificationId,
+                            report = e.message ?: "Unknown error",
+                        )
                     }
             }
-            else -> {
-                throw IllegalStateException()
+            .also { job ->
+                downloadState = Running(job = job, taskId = task.id)
+                job.start()
             }
-        }
     }
 
     /**
@@ -842,11 +945,10 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
      * @see Task.TypeInfo.CustomCommand
      */
     private fun Task.execute() {
-        check(downloadState == Idle)
-        check(type is TypeInfo.CustomCommand)
-        val template = type.template
+        if (downloadState != Idle && downloadState != ReadyWithInfo) return
+        val template = (type as? TypeInfo.CustomCommand)?.template ?: return
         scope
-            .launch {
+            .launch(start = CoroutineStart.LAZY) {
                 // Same unthrottled-callback hazard as Task.download() (see
                 // PROGRESS_UI_UPDATE_THROTTLE_MS/PROGRESS_NOTIFICATION_THROTTLE_MS comment
                 // above): custom-command execution's yt-dlp process emits progress lines just
@@ -913,6 +1015,9 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                         )
                     }
             }
-            .also { downloadState = Running(job = it, taskId = id) }
+            .also { job ->
+                downloadState = Running(job = job, taskId = id)
+                job.start()
+            }
     }
 }

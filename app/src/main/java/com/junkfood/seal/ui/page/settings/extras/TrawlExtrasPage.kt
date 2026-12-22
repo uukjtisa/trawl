@@ -1,4 +1,4 @@
-package com.junkfood.seal.ui.page.settings.sealplus
+package com.junkfood.seal.ui.page.settings.extras
 
 // Modified by the Trawl project on 2026-08-25 (GPL-3.0 section 5(a)).
 // Changes: removed the 'Sponsor Support' section and its frequency picker -- a setting
@@ -19,7 +19,7 @@ import androidx.compose.material.icons.outlined.ViewAgenda
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.SignalCellular4Bar
 import androidx.compose.material.icons.outlined.SignalWifi4Bar
-import androidx.compose.material.icons.rounded.NetworkCheck
+import androidx.compose.material.icons.outlined.NetworkCheck
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeTopAppBar
@@ -47,6 +47,15 @@ import com.junkfood.seal.ui.component.PreferenceSingleChoiceItem
 import com.junkfood.seal.ui.component.PreferenceSwitch
 import com.junkfood.seal.ui.page.security.LockScreen
 import com.junkfood.seal.util.AuthenticationManager
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import com.junkfood.seal.ui.component.SealDialog
+import com.junkfood.seal.ui.component.TrawlSegmented
+import com.junkfood.seal.util.ARIA2C_CONNECTION_CHOICES
+import com.junkfood.seal.util.ARIA2C_DEFAULT_CONNECTIONS
 import com.junkfood.seal.util.ARIA2C_CONNECTIONS
 import com.junkfood.seal.util.FORMAT_LIST_VIEW
 import com.junkfood.seal.util.MAX_CONCURRENT_DOWNLOADS
@@ -69,7 +78,7 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SealPlusExtrasPage(
+fun TrawlExtrasPage(
     onNavigateBack: () -> Unit,
     onNavigateToSecurity: () -> Unit = {},
     onNavigateToHiddenContent: () -> Unit = {},
@@ -130,7 +139,7 @@ fun SealPlusExtrasPage(
         topBar = {
             LargeTopAppBar(
                 title = { 
-                    Text(text = stringResource(id = R.string.sealplus_extras)) 
+                    Text(text = stringResource(id = R.string.trawl_extras)) 
                 },
                 navigationIcon = { BackButton(onNavigateBack) },
                 scrollBehavior = scrollBehavior
@@ -148,6 +157,7 @@ fun SealPlusExtrasPage(
                 var maxConcurrentDownloads by remember { 
                     mutableStateOf(MAX_CONCURRENT_DOWNLOADS.getInt()) 
                 }
+                var showCustomConcurrency by remember { mutableStateOf(false) }
                 
                 Column(
                     modifier = Modifier
@@ -184,15 +194,17 @@ fun SealPlusExtrasPage(
                     }
                     
                     androidx.compose.material3.Slider(
-                        value = maxConcurrentDownloads.toFloat(),
+                        // A custom number or Unlimited sits outside the slider, at its end.
+                        value =
+                            if (maxConcurrentDownloads in 1..10) maxConcurrentDownloads.toFloat() else 10f,
                         onValueChange = { newValue ->
-                            maxConcurrentDownloads = newValue.toInt()
+                            maxConcurrentDownloads = newValue.roundToInt()
                         },
                         onValueChangeFinished = {
                             MAX_CONCURRENT_DOWNLOADS.updateInt(maxConcurrentDownloads)
                         },
-                        valueRange = 0f..5f,
-                        steps = 4,
+                        valueRange = 1f..10f,
+                        steps = 8,
                         modifier = Modifier.fillMaxWidth()
                     )
                     
@@ -201,27 +213,87 @@ fun SealPlusExtrasPage(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
-                            text = "0 (${stringResource(R.string.unlimited)})",
+                            text = "1",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "5",
+                            text = "10",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Row(
+                        modifier = Modifier.padding(top = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = maxConcurrentDownloads > 10,
+                            onClick = { showCustomConcurrency = true },
+                            label = {
+                                Text(
+                                    if (maxConcurrentDownloads > 10) maxConcurrentDownloads.toString()
+                                    else stringResource(R.string.custom_number)
+                                )
+                            },
+                        )
+                        FilterChip(
+                            selected = maxConcurrentDownloads == 0,
+                            onClick = {
+                                maxConcurrentDownloads = 0
+                                MAX_CONCURRENT_DOWNLOADS.updateInt(0)
+                            },
+                            label = { Text(stringResource(R.string.unlimited)) },
+                        )
+                    }
+                }
+
+                if (showCustomConcurrency) {
+                    var typed by remember {
+                        mutableStateOf(maxConcurrentDownloads.takeIf { it > 0 }?.toString().orEmpty())
+                    }
+                    val number = typed.toIntOrNull()?.takeIf { it in 1..999 }
+                    SealDialog(
+                        onDismissRequest = { showCustomConcurrency = false },
+                        title = { Text(stringResource(R.string.max_concurrent_downloads)) },
+                        text = {
+                            OutlinedTextField(
+                                value = typed,
+                                onValueChange = { v -> typed = v.filter(Char::isDigit).take(3) },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(
+                                enabled = number != null,
+                                onClick = {
+                                    number?.let {
+                                        maxConcurrentDownloads = it
+                                        MAX_CONCURRENT_DOWNLOADS.updateInt(it)
+                                    }
+                                    showCustomConcurrency = false
+                                },
+                            ) { Text(stringResource(R.string.save)) }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showCustomConcurrency = false }) {
+                                Text(stringResource(R.string.cancel))
+                            }
+                        },
+                    )
                 }
             }
             
             item {
-                val aria2cConnectionOptions = listOf(2, 4, 8, 16, 32)
                 var aria2cConnections by remember {
                     mutableStateOf(ARIA2C_CONNECTIONS.getInt().let { saved ->
-                        if (saved in aria2cConnectionOptions) saved else 16
+                        // Anything saved above 16 (32 used to be offered) shows what is really used.
+                        ARIA2C_CONNECTION_CHOICES.lastOrNull { it <= saved }
+                            ?: ARIA2C_DEFAULT_CONNECTIONS
                     })
                 }
-                val aria2cSliderIndex = aria2cConnectionOptions.indexOf(aria2cConnections).coerceAtLeast(0)
 
                 Column(
                     modifier = Modifier
@@ -253,35 +325,14 @@ fun SealPlusExtrasPage(
                         )
                     }
 
-                    androidx.compose.material3.Slider(
-                        value = aria2cSliderIndex.toFloat(),
-                        onValueChange = { newValue ->
-                            val idx = newValue.roundToInt().coerceIn(0, aria2cConnectionOptions.size - 1)
-                            aria2cConnections = aria2cConnectionOptions[idx]
+                    TrawlSegmented(
+                        options = ARIA2C_CONNECTION_CHOICES.map { it to it.toString() },
+                        selected = aria2cConnections,
+                        onSelect = {
+                            aria2cConnections = it
+                            ARIA2C_CONNECTIONS.updateInt(it)
                         },
-                        onValueChangeFinished = {
-                            ARIA2C_CONNECTIONS.updateInt(aria2cConnections)
-                        },
-                        valueRange = 0f..4f,
-                        steps = 3,
-                        modifier = Modifier.fillMaxWidth()
                     )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "2",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "32",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
             }
 
@@ -353,7 +404,7 @@ fun SealPlusExtrasPage(
                     icon = when (networkTypeRestriction) {
                         NETWORK_WIFI_ONLY -> Icons.Outlined.SignalWifi4Bar
                         NETWORK_MOBILE_ONLY -> Icons.Outlined.SignalCellular4Bar
-                        else -> Icons.Rounded.NetworkCheck
+                        else -> Icons.Outlined.NetworkCheck
                     },
                     onClick = { showNetworkDialog = true }
                 )
@@ -557,7 +608,7 @@ private fun NetworkTypeDialog(
             androidx.compose.material3.TextButton(
                 onClick = { onConfirm(selectedType) }
             ) {
-                Text(stringResource(android.R.string.ok))
+                Text(stringResource(R.string.save))
             }
         },
         dismissButton = {

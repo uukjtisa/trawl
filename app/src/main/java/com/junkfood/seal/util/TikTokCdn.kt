@@ -97,6 +97,10 @@ data class TikTokMedia(
     val width: Int,
     val height: Int,
     val durationSeconds: Int,
+    /** The pictures of a slideshow, in order. [variants] is empty for one. */
+    val slides: List<PostItem> = emptyList(),
+    /** The song playing over it. */
+    val music: String? = null,
 ) {
     /**
      * What to download when nobody chose.
@@ -220,10 +224,77 @@ object TikTokCdn {
             if (System.currentTimeMillis() - at < CACHE_TTL_MS) return media
             cache.remove(id)
         }
-        val media = runCatching { fetch(id) }.getOrNull()
+        val media =
+            runCatching { fetch(id) }.getOrNull() ?: runCatching { fetchViaMirror(id) }.getOrNull()
         if (media != null) cache[id] = System.currentTimeMillis() to media
         return media
     }
+
+    /**
+     * Tier 2: a public mirror, reached only when TikTok refused the page itself. An age-gated post
+     * answers a signed-out client with no media at all (status 10231), and the mirror can often
+     * still see it. The same arrangement, and the same cost, as X's: the mirror learns which post
+     * was asked for, and the bytes still come from TikTok's own servers.
+     */
+    private fun fetchViaMirror(id: String): TikTokMedia? {
+        val link = java.net.URLEncoder.encode("https://www.tiktok.com/@_/video/$id", "UTF-8")
+        val ua = mapOf("User-Agent" to MOBILE_UA)
+        val body = PageHttp.text("https://www.tikwm.com/api/?hd=1&url=$link", ua)
+        return body?.let { parseMirror(it, id) }.also {
+            TrawlLog.i("$TAG: $id mirror " + if (it == null) "had nothing either" else "answered")
+        }
+    }
+
+    internal fun parseMirror(body: String, id: String): TikTokMedia? {
+        val root = JsonWalk.parse(body)
+        if (root["code"].int != 0) return null
+        val data = root["data"]
+        val slides = data["images"].items.mapNotNull { i -> i.text?.let { PostItem(it, false, it) } }
+        // The mirror repeats the song as the "video" of a slideshow.
+        val clips =
+            if (slides.isNotEmpty()) emptyList()
+            else
+                listOfNotNull(
+                    data["play"].text?.let {
+                        TikTokVariant(TikTokVariantKind.CLEAN, it, data["size"].int.toLong())
+                    },
+                    data["wmplay"].text?.let {
+                        TikTokVariant(TikTokVariantKind.WATERMARKED, it, data["wm_size"].int.toLong())
+                    },
+                )
+        if (clips.isEmpty() && slides.isEmpty()) return null
+        val handle = data["author"]["unique_id"].text.orEmpty()
+        return TikTokMedia(
+            id = id,
+            variants = clips,
+            headers = mapOf("User-Agent" to MOBILE_UA),
+            title = buildTitle(handle, data["title"].text.orEmpty(), id),
+            uploader = data["author"]["nickname"].text ?: handle,
+            thumbnail = data["cover"].text,
+            width = 0,
+            height = 0,
+            durationSeconds = data["duration"].int,
+            slides = slides,
+            music = data["music"].text,
+        )
+    }
+
+    /** The pictures and the song of a slideshow, for the picker. */
+    fun post(url: String): PageMedia? =
+        resolve(url)
+            ?.takeIf { it.slides.isNotEmpty() }
+            ?.let {
+                PageMedia(
+                    id = it.id,
+                    title = it.title,
+                    uploader = it.uploader,
+                    thumbnail = it.thumbnail ?: it.slides.first().url,
+                    headers = it.headers,
+                    variants = emptyList(),
+                    items = it.slides,
+                    music = it.music,
+                )
+            }
 
     /**
      * The user's own TikTok cookies, when they have signed in and enabled cookies.
@@ -236,21 +307,7 @@ object TikTokCdn {
      * server-side and applies to the content, so the fix is being a client TikTok has already
      * decided may view it -- the same reason yt-dlp takes --cookies.
      */
-    private fun userCookieHeader(): String =
-        runCatching {
-                if (!COOKIES.getBoolean()) return ""
-                val file = App.context.getCookiesFile()
-                if (!file.isFile) return ""
-                file.useLines { lines ->
-                    lines
-                        .filter { it.isNotBlank() && !it.startsWith("#") }
-                        .map { it.split('\t') }
-                        // Netscape format: domain, flag, path, secure, expiry, name, value.
-                        .filter { it.size >= 7 && it[0].contains("tiktok", ignoreCase = true) }
-                        .joinToString("; ") { "${it[5]}=${it[6]}" }
-                }
-            }
-            .getOrDefault("")
+    private fun userCookieHeader(): String = UserCookies.headerFor("https://m.tiktok.com/")
 
     private fun fetch(id: String): TikTokMedia? {
         val pageUrl = "https://m.tiktok.com/v/$id.html"
@@ -325,6 +382,10 @@ object TikTokCdn {
                     return null
                 }
 
+        val slides =
+            item["imagePost"]["images"].items.mapNotNull { i ->
+                i["imageURL"]["urlList"].items.firstOrNull().text?.let { PostItem(it, false, it) }
+            }
         val video = item["video"]?.jsonObject ?: return null
         // Both renders, not one. playAddr is clean and downloadAddr is the branded export -- the
         // opposite of what the field names suggest, and verified frame by frame rather than
@@ -333,7 +394,7 @@ object TikTokCdn {
 
         val clean = addr("playAddr")
         val watermarked = addr("downloadAddr")
-        if (clean == null && watermarked == null) {
+        if (clean == null && watermarked == null && slides.isEmpty()) {
             TrawlLog.i("$TAG: $id carried no playable address")
             return null
         }
@@ -355,11 +416,11 @@ object TikTokCdn {
         // exchange for the picker showing a real size on both rows rather than a blank on one.
         val variants =
             listOfNotNull(
-                    clean?.let {
+                    clean?.takeIf { slides.isEmpty() }?.let {
                         TikTokVariant(TikTokVariantKind.CLEAN, it, contentLength(it, headers))
                     },
                     watermarked
-                        ?.takeIf { it != clean }
+                        ?.takeIf { it != clean && slides.isEmpty() }
                         ?.let {
                             TikTokVariant(
                                 TikTokVariantKind.WATERMARKED,
@@ -381,6 +442,8 @@ object TikTokCdn {
                 width = video["width"]?.jsonPrimitive?.intOrNull ?: 0,
                 height = video["height"]?.jsonPrimitive?.intOrNull ?: 0,
                 durationSeconds = video["duration"]?.jsonPrimitive?.intOrNull ?: 0,
+                slides = slides,
+                music = item["music"]["playUrl"].text,
             )
         TrawlLog.i(
             "$TAG: $id resolved ${media.width}x${media.height}, " +

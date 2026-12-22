@@ -87,12 +87,25 @@ object UpdateUtil {
                 }
         }
 
+    private val isDebugBuild: Boolean
+        get() = App.packageInfo.packageName.endsWith(".debug")
+
+    /** By the file's name: a debug APK is published as `...-debug.apk`. */
+    private fun isForThisBuild(asset: AssetsItem): Boolean {
+        val name = asset.name.orEmpty()
+        return name.endsWith(".apk", ignoreCase = true) &&
+            name.contains("debug", ignoreCase = true) == isDebugBuild
+    }
+
     private fun getLatestRelease(): Release =
         getClient().newCall(requestForReleases).execute().use { response ->
             val body = response.body ?: throw java.io.IOException("Empty response body from releases API")
             val releaseList = jsonFormat.decodeFromString<List<Release>>(body.string())
             val stable = UPDATE_CHANNEL.getInt() == STABLE
             releaseList
+                // A debug build and a release are two apps with two keys: neither installs over
+                // the other, so each only ever sees its own.
+                .filter { it.assets.orEmpty().any(::isForThisBuild) }
                 .filter { if (stable) it.name.toVersion() is Version.Stable else true }
                 .maxByOrNull { it.name.toVersion() } ?: throw Exception("No valid release found")
         }
@@ -191,15 +204,13 @@ object UpdateUtil {
             val abiList = Build.SUPPORTED_ABIS
             val preferredArch = abiList.firstOrNull() ?: return@withContext emptyFlow()
 
+            val apks = release.assets.orEmpty().filter(::isForThisBuild)
             val targetUrl =
-                release.assets?.find { asset ->
-                    asset.name?.contains(preferredArch, ignoreCase = true) == true
-                }?.browserDownloadUrl
-                    ?: release.assets?.find { asset ->
-                        asset.name?.contains("universal", ignoreCase = true) == true ||
-                            asset.name?.endsWith(".apk", ignoreCase = true) == true
-                    }?.browserDownloadUrl
-                    ?: return@withContext emptyFlow()
+                (apks.find { it.name.orEmpty().contains(preferredArch, ignoreCase = true) }
+                        ?: apks.find { it.name.orEmpty().contains("universal", ignoreCase = true) }
+                        // One APK with no architecture in its name fits every phone.
+                        ?: apks.singleOrNull())
+                    ?.browserDownloadUrl ?: return@withContext emptyFlow()
             val request = Request.Builder().url(targetUrl).build()
             try {
                 val response = getClient().newCall(request).execute()

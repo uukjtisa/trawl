@@ -2,6 +2,8 @@ package com.junkfood.seal.util
 
 // Modified by the Trawl project on 2026-08-25 (GPL-3.0 section 5(a)).
 // Changes: exported metadata is stamped Trawl.
+// Modified 2026-12-21: aria2c connections clamped to 16, the most aria2c accepts.
+// Modified 2026-12-22: one-tap downloads use the quality saved for the platform.
 
 import android.media.MediaCodecList
 import android.net.Uri
@@ -61,6 +63,9 @@ import java.util.concurrent.ConcurrentHashMap
  * a folder name, and a colon is illegal on the sdcard's filesystem.
  */
 const val TRAWL_DIRECT = "TrawlDirect"
+
+private const val TRACE_TRAWL = "Trawl"
+private const val TRACE_YT_DLP = "yt-dlp"
 
 object DownloadUtil {
 
@@ -404,7 +409,15 @@ object DownloadUtil {
                     addOption("-R", "3")
                     addOption("--socket-timeout", "15")
                 }
-            val info = getVideoInfo(request, taskKey)
+            ResolveTrace.step(url, TRACE_YT_DLP, ResolveTrace.Outcome.TRYING)
+            val info =
+                getVideoInfo(request, taskKey)
+                    .onSuccess { ResolveTrace.step(url, TRACE_YT_DLP, ResolveTrace.Outcome.OK) }
+                    .onFailure {
+                        ResolveTrace.step(
+                            url, TRACE_YT_DLP, ResolveTrace.Outcome.FAILED, it.message.orEmpty().take(300),
+                        )
+                    }
             // Same reasoning as the tweet and TikTok copies below: yt-dlp saw a bare MP4 on a CDN
             // host, so left alone it reports the CDN path as the title and stores that signed URL
             // in the history -- a row that can never be re-downloaded.
@@ -541,6 +554,8 @@ object DownloadUtil {
         val formatSorting: Boolean,
         val sortingFields: String,
         val audioConvertFormat: Int,
+        /** kbps, for MP3, Opus and OGG. M4A keeps what the source has. */
+        val audioBitrate: Int = DEFAULT_AUDIO_BITRATE,
         val videoFormat: Int,
         val formatIdString: String,
         val videoResolution: Int,
@@ -653,6 +668,7 @@ object DownloadUtil {
                     formatSorting = FORMAT_SORTING.getBoolean(),
                     sortingFields = SORTING_FIELDS.getString(),
                     audioConvertFormat = PreferenceUtil.getAudioConvertFormat(),
+                    audioBitrate = AUDIO_BITRATE.getInt(),
                     videoFormat = PreferenceUtil.getVideoFormat(),
                     formatIdString = "",
                     videoResolution = PreferenceUtil.getVideoResolution(),
@@ -893,13 +909,14 @@ object DownloadUtil {
         // both paths can run their respective parallelism (see the call site).
         //
         // aria2c args:
-        // -x N  = max N connections per server (user-controlled via ARIA2C_CONNECTIONS)
+        // -x N  = max N connections per server (ARIA2C_CONNECTIONS, at most 16)
         // -s N  = split download into N parallel streams
         // -k 1M = minimum chunk size 1 MB (allows aggressive splitting; aria2 default 20M)
         // --file-allocation=none   = no preallocation (faster on Android / SAF temp dirs)
         // --max-tries / --retry-wait = resilience against transient network errors
         // --console-log-level=warn = keep logs clean without breaking progress parsing
-        val connections = ARIA2C_CONNECTIONS.getInt()
+        // Clamped: aria2c rejects -x above 16 and fails the download before it starts.
+        val connections = ARIA2C_CONNECTIONS.getInt().coerceIn(1, ARIA2C_MAX_CONNECTIONS)
         return this.addOption("--downloader", "http,https,ftp,ftps:libaria2c.so")
             .addOption(
                 "--external-downloader-args",
@@ -948,7 +965,7 @@ object DownloadUtil {
     private fun resolveTweet(url: String): TweetMedia? {
         if (!X_CDN_FIRST.getBoolean()) return null
         if (!TwitterCdn.isTweet(url)) return null
-        return TwitterCdn.resolve(url).also {
+        return ResolveTrace.route(url, TRACE_TRAWL) { TwitterCdn.resolve(url) }.also {
             if (it == null) TrawlLog.i("X: CDN resolve failed, falling back to yt-dlp")
         }
     }
@@ -967,12 +984,27 @@ object DownloadUtil {
     private val pageCache = ConcurrentHashMap<String, Pair<Long, PageMedia?>>()
 
     private fun resolvePage(url: String): PageMedia? {
-        if (!PageResolvers.claims(url)) return null
+        val resolver = DirectResolvers.of(url)?.page ?: return null
         val now = System.currentTimeMillis()
-        pageCache[url]?.let { (at, cached) -> if (now - at < 120_000L) return cached }
-        val media = runCatching { PageResolvers.resolve(url) }.getOrNull()
+        pageCache[url]?.let { (at, cached) -> if (now - at < 120_000L) return cached.playable() }
+        val media = ResolveTrace.route(url, TRACE_TRAWL) { resolver(url) }
         pageCache[url] = now to media
-        return media
+        return media.playable()
+    }
+
+    /** A post of pictures resolves with nothing to play; the picker handles it, not yt-dlp. */
+    private fun PageMedia?.playable(): PageMedia? = this?.takeIf { it.variants.isNotEmpty() }
+
+    /**
+     * Every picture and clip in the post behind [url], or null when it is not that kind of post.
+     *
+     * Blocking, like every resolver: call it off the main thread.
+     */
+    fun resolvePost(url: String): PageMedia? {
+        resolvePage(url)
+        pageCache[url]?.second?.let { return it.takeIf { m -> m.items.isNotEmpty() } }
+        val post = DirectResolvers.of(url)?.post ?: return null
+        return runCatching { post(url) }.getOrNull()?.takeIf { it.items.isNotEmpty() }
     }
 
     /**
@@ -1003,7 +1035,9 @@ object DownloadUtil {
     private fun resolveTok(url: String): TikTokMedia? {
         if (!TIKTOK_CDN_FIRST.getBoolean()) return null
         if (!TikTokCdn.isTikTok(url)) return null
-        return TikTokCdn.resolve(url).also {
+        return ResolveTrace.route(url, TRACE_TRAWL) {
+            TikTokCdn.resolve(url)?.takeIf { it.variants.isNotEmpty() }
+        }.also {
             if (it == null) TrawlLog.i("TikTok: resolve failed, falling back to yt-dlp")
         }
     }
@@ -1232,6 +1266,9 @@ object DownloadUtil {
                             }
                         }
                     }
+                    if (convertAudio && audioConvertFormat != CONVERT_M4A) {
+                        addOption("--audio-quality", "${audioBitrate}K")
+                    }
                     applyFormatSorter(preferences, toAudioFormatSorter())
                 }
 
@@ -1402,15 +1439,27 @@ object DownloadUtil {
             val tweet = resolveTweet(url)
             val tok = if (tweet == null) resolveTok(url) else null
             val page = if (tweet == null && tok == null) resolvePage(url) else null
+            // A one-tap download names no format, so the preset saved for this platform chooses,
+            // on the same ladder the format sheet shows. It used to be read by that sheet only,
+            // and a one-tap download always took the default rung.
+            val wantsAudio = extractAudio || (videoInfo.vcodec == "none")
+            val ladder = (tweet?.toFormats() ?: tok?.toFormats() ?: page?.toFormats()).orEmpty()
+            val savedPreset =
+                (DownloadRoutes.of(url) as? DownloadRoute.Direct)
+                    ?.takeIf { formatIdString.isBlank() && ladder.isNotEmpty() }
+                    ?.let { DirectPresets.saved(it.platform, wantsAudio) }
+            val chosenFormatId =
+                savedPreset?.rung?.pick(ladder)?.formatId?.takeIf { it.isNotBlank() }
+                    ?: formatIdString
             // Each rung is its own complete file, so choosing a format means choosing a URL --
             // not passing an id to -f, which yt-dlp would reject because it never published one.
             val variant =
-                tweet?.let { m -> m.byFormatId(formatIdString) ?: m.best }
+                tweet?.let { m -> m.byFormatId(chosenFormatId) ?: m.best }
             // Same rule as the tweet ladder above: a TikTok render is a whole file, so choosing a
             // format means choosing a URL. Without this the watermarked row was selectable in the
             // sheet and downloaded the clean one anyway.
-            val tokVariant = tok?.let { m -> m.byFormatId(formatIdString) ?: m.preferred }
-            val pageVariant = page?.let { m -> m.byFormatId(formatIdString) ?: m.best }
+            val tokVariant = tok?.let { m -> m.byFormatId(chosenFormatId) ?: m.preferred }
+            val pageVariant = page?.let { m -> m.byFormatId(chosenFormatId) ?: m.best }
             val request =
                 (variant?.url ?: tokVariant?.url ?: pageVariant?.url ?: url).let {
                     YoutubeDLRequest(it).applySiteWorkarounds(it)
@@ -1429,20 +1478,29 @@ object DownloadUtil {
             val effectivePreferences =
                 if (variant != null || tok != null || page != null)
                     downloadPreferences.copy(
-                        formatIdString = "",
+                        // Ours to clear, except for a playlist holding every height at once: there
+                        // the choice is a yt-dlp selector, not a different URL.
+                        formatIdString =
+                            if (wantsAudio) "" else pageVariant?.selector.orEmpty(),
                         newTitle =
                             downloadPreferences.newTitle.ifEmpty { resolvedTitle.orEmpty() },
+                        convertAudio =
+                            downloadPreferences.convertAudio ||
+                                (savedPreset != null && wantsAudio),
+                        audioConvertFormat =
+                            savedPreset?.takeIf { wantsAudio }?.container
+                                ?: downloadPreferences.audioConvertFormat,
                     )
                 else downloadPreferences
             if (tok != null) {
                 TrawlLog.i(
-                    "TikTok: wanted=[$formatIdString] picked=${tokVariant?.kind} " +
+                    "TikTok: wanted=[$chosenFormatId] picked=${tokVariant?.kind} " +
                         "size=${tokVariant?.sizeBytes}"
                 )
             }
             if (TwitterCdn.isTweet(url)) {
                 TrawlLog.i(
-                    "X: resolved=${tweet != null} wanted=[$formatIdString] " +
+                    "X: resolved=${tweet != null} wanted=[$chosenFormatId] " +
                         "picked=${variant?.formatId} url=${variant?.url?.take(72)}"
                 )
             }
@@ -1712,6 +1770,8 @@ object DownloadUtil {
                                             sourceUrl = coverSourceUrl,
                                             headers = coverHeaders,
                                             audioFile = File(path),
+                                            title = fileName,
+                                            artist = videoInfo.uploader.orEmpty(),
                                         )
                                     }
                                     .onFailure { TrawlLog.i("CoverArt: skipped - ${it.message}") }

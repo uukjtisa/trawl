@@ -29,14 +29,36 @@ package com.junkfood.seal.util
 //               resolved it and nowhere else -- resolve and download together, never share.
 //
 // All three return null for every failure, which means "hand it to yt-dlp and carry on".
+//
+// 2026-12-22: Newgrounds put a browser check in front of every request, so its route only answers
+// once the person has opened Newgrounds in Trawl's login page. PornHub is registered. The person's
+// own cookies reach every resolver here. The registry moved to DirectResolvers.
 
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.Serializable
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 
-/** One playable rendition. */
-data class PageVariant(val label: String, val url: String, val height: Int, val sizeBytes: Long)
+/**
+ * One playable rendition.
+ *
+ * [selector] is a yt-dlp `-f` value, for a site whose [url] is a streaming playlist holding every
+ * height at once (Reddit, a Twitch VOD). Empty for a plain file or a playlist of one height.
+ */
+data class PageVariant(
+    val label: String,
+    val url: String,
+    val height: Int,
+    val sizeBytes: Long,
+    val selector: String = "",
+)
+
+/** One picture or clip of a post that carries several: a carousel, a slideshow, an album. */
+@Serializable
+data class PostItem(val url: String, val isVideo: Boolean, val thumbnail: String? = null)
 
 /** What a page resolver hands back. Deliberately the same shape for all three. */
 data class PageMedia(
@@ -46,6 +68,11 @@ data class PageMedia(
     val thumbnail: String?,
     val headers: Map<String, String>,
     val variants: List<PageVariant>,
+    /** Every picture and clip, in the post's order. Empty for an ordinary single video. */
+    val items: List<PostItem> = emptyList(),
+    /** The song behind a slideshow. */
+    val music: String? = null,
+    val durationSeconds: Int = 0,
 ) {
     val best: PageVariant
         get() = variants.maxByOrNull { it.height } ?: variants.first()
@@ -54,7 +81,9 @@ data class PageMedia(
         id?.takeIf { it.isNotBlank() }?.let { wanted -> variants.firstOrNull { it.label == wanted } }
 
     fun toFormats(): List<Format> =
-        variants.map { v ->
+        // Best first, whatever order the site listed them in: the format sheet and the saved
+        // presets both read position 0 as the best.
+        variants.sortedByDescending { it.height }.map { v ->
             Format(
                 formatId = v.label,
                 formatNote = if (v.height > 0) "${v.height}p" else null,
@@ -71,11 +100,26 @@ data class PageMedia(
         }
 }
 
-private const val DESKTOP_UA =
+internal const val DESKTOP_UA =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
         "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
+/** What a browser sends when a person opens a link. Instagram only fills its page in for this. */
+internal val NAVIGATION =
+    mapOf(
+        "User-Agent" to DESKTOP_UA,
+        "Accept" to "text/html,application/xhtml+xml,*/*;q=0.8",
+        "Accept-Language" to "en-US,en;q=0.9",
+        "Sec-Fetch-Mode" to "navigate",
+        "Sec-Fetch-Dest" to "document",
+        "Sec-Fetch-Site" to "none",
+        "Upgrade-Insecure-Requests" to "1",
+    )
+
 internal object PageHttp {
+    /** Why the last request on this thread failed, for the trace. */
+    val lastFailure = ThreadLocal<String?>()
+
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
@@ -89,11 +133,52 @@ internal object PageHttp {
         runCatching {
                 val b = Request.Builder().url(url)
                 headers.forEach { (k, v) -> b.header(k, v) }
+                signIn(b, url, headers)
                 client.newCall(b.build()).execute().use { r ->
-                    if (!r.isSuccessful) null else r.body?.string()
+                    if (r.isSuccessful) r.body?.string()
+                    else {
+                        TrawlLog.i("PageHttp: ${r.request.url.host} answered HTTP ${r.code}")
+                        lastFailure.set("${r.request.url.host} answered ${r.code}")
+                        null
+                    }
                 }
             }
             .getOrNull()
+
+    /** POSTs a JSON body, for the sites whose public API is a query endpoint. */
+    fun postJson(url: String, body: String, headers: Map<String, String>): String? =
+        runCatching {
+                val b =
+                    Request.Builder().url(url).post(body.toRequestBody("application/json".toMediaType()))
+                headers.forEach { (k, v) -> b.header(k, v) }
+                client.newCall(b.build()).execute().use { r ->
+                    if (r.isSuccessful) r.body?.string() else null
+                }
+            }
+            .getOrNull()
+
+    /** Where a share link lands, or null. The body is never read. */
+    fun finalUrl(url: String, headers: Map<String, String> = NAVIGATION): String? =
+        runCatching {
+                val b = Request.Builder().url(url)
+                headers.forEach { (k, v) -> b.header(k, v) }
+                client.newCall(b.build()).execute().use { it.request.url.toString() }
+            }
+            .getOrNull()
+
+    /**
+     * Sends the person's own cookies for this site, when they signed in and turned cookies on.
+     *
+     * One place, so every page resolver has it. A site that checks the browser first (Newgrounds)
+     * ties the pass to the user agent that earned it, so the cookies travel with the login page's.
+     */
+    private fun signIn(b: Request.Builder, url: String, headers: Map<String, String>) {
+        val cookies = UserCookies.headerFor(url)
+        if (cookies.isBlank()) return
+        val own = headers["Cookie"].orEmpty()
+        b.header("Cookie", if (own.isBlank()) cookies else "$own; $cookies")
+        UserCookies.userAgent().takeIf { it.isNotBlank() }?.let { b.header("User-Agent", it) }
+    }
 
     /**
      * Real byte count via a one-byte ranged GET.
@@ -126,6 +211,45 @@ internal fun String.unescapeUrl(): String =
         .replace("&quot;", "\"")
         .replace("\\u0025", "%")
         .replace("\\u0026", "&")
+
+private val NUMERIC_ENTITY = Regex("""&#(x[0-9a-fA-F]+|\d+);""")
+
+/** The entities that turn up in titles and meta tags. */
+internal fun String.unescapeHtml(): String =
+    replace(NUMERIC_ENTITY) { m ->
+            val raw = m.groupValues[1]
+            val code = if (raw[0] == 'x') raw.drop(1).toIntOrNull(16) else raw.toIntOrNull()
+            code?.takeIf(Character::isValidCodePoint)?.let { String(Character.toChars(it)) } ?: m.value
+        }
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+
+/** `<meta property="og:title" content="...">`, whichever way round the attributes are written. */
+internal fun metaContent(html: String, property: String): String? {
+    val p = Regex.escape(property)
+    return (Regex("""<meta[^>]*(?:property|name)="$p"[^>]*content="([^"]*)"""").find(html)
+            ?: Regex("""<meta[^>]*content="([^"]*)"[^>]*(?:property|name)="$p"""").find(html))
+        ?.groupValues
+        ?.get(1)
+        ?.unescapeHtml()
+        ?.takeIf { it.isNotBlank() }
+}
+
+/** A post has a caption, not a title: its first line, kept short enough to be a file name. */
+internal fun titleFrom(caption: String?, fallback: String): String =
+    (caption?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() } ?: fallback)
+        .replace(NOT_IN_FILE_NAMES, "_")
+        .take(80)
+        .trim()
+
+/**
+ * yt-dlp replaces these when it writes the file, and the scan after a download finds the file BY
+ * this title, so a title that still held one would match nothing.
+ */
+private val NOT_IN_FILE_NAMES = Regex("""[/\\:*?"<>|\r\n\t]""")
 
 // ---------------------------------------------------------------------------- Newgrounds
 
@@ -266,18 +390,10 @@ object FacebookCdn {
 // ---------------------------------------------------------------------------- PornHub
 
 /**
- * NOT REGISTERED, and deliberately so. Kept because the measurements are worth not repeating.
- *
- * Measured 2026-08-25: `mediaDefinitions` offers 240, 480, 720 and 1080, and EVERY ONE of them is
- * `"format":"hls"`. The URLs read like progressive files -- `.../1080P_4000K_<id>.mp4/master.m3u8`
- * -- which is a trap: `.mp4` there is a path segment, not the file. A naive scan for `.mp4` counts
- * thirty "progressive" URLs that are all playlists, which is exactly the mistake made here first.
- *
- * The one genuine progressive file is 240p, on ev.phncdn.com. So a direct resolver could only ever
- * hand back 240p where yt-dlp muxes the HLS and gets 1080p. Registering it would be a downgrade
- * dressed as a feature, so it is not registered; yt-dlp keeps this site.
- *
- * The `&amp;` finding below is still real and still bit us -- it is just moot while this is unused.
+ * Measured 2026-08-25 and again 2026-12-22: `mediaDefinitions` offers 240, 480, 720 and 1080, every
+ * one of them a streaming playlist of a single height with the sound in it. The URLs read like
+ * files (`.../1080P_4000K_<id>.mp4/master.m3u8`), which is a trap: `.mp4` there is a folder. The
+ * playlist is handed to yt-dlp, which joins the pieces, so the full 1080p arrives.
  */
 object PornHubCdn {
     private const val TAG = "PornHubCdn"
@@ -306,27 +422,11 @@ object PornHubCdn {
                     return null
                 }
 
-        // THE BUG THAT MADE THIS LOOK IMPOSSIBLE. These URLs sit in the markup HTML-escaped, so
-        // every & is &amp;. Verbatim the CDN answers 470; unescaped the identical URL answers 206
-        // video/mp4. It was never an HLS problem.
-        //
-        // The quality is in the filename: 1080P_4000K_<id>.mp4.
-        val seen = LinkedHashMap<Int, String>()
-        Regex("""https?://[^"'\\\s]+?/(\d{3,4})P_\d+K_\d+\.mp4[^"'\\\s]*""")
-            .findAll(body)
-            .forEach { m ->
-                val h = m.groupValues[1].toIntOrNull() ?: return@forEach
-                val u = m.value.unescapeUrl()
-                if (!seen.containsKey(h)) seen[h] = u
-            }
-        if (seen.isEmpty()) {
-            TrawlLog.i("$TAG: $key exposed no progressive renditions")
+        val variants = parseVariants(body)
+        if (variants.isEmpty()) {
+            TrawlLog.i("$TAG: $key exposed no playable renditions")
             return null
         }
-        val variants =
-            seen.entries.sortedBy { it.key }.map { (h, u) ->
-                PageVariant("ph-${h}p", u, h, PageHttp.size(u, headers))
-            }
         val title =
             Regex("""<meta property="og:title" content="([^"]+)"""")
                 .find(body)
@@ -334,35 +434,21 @@ object PornHubCdn {
                 ?.get(1)
                 ?.unescapeUrl() ?: key
         TrawlLog.i("$TAG: $key resolved ${variants.size} rungs, best ${variants.maxOf { it.height }}p")
-        return PageMedia(key, title, "", null, headers, variants)
+        return PageMedia(key, title, "", metaContent(body, "og:image"), headers, variants)
     }
-}
 
-/**
- * Any of the page resolvers, or null.
- *
- * One entry point so DownloadUtil gains a single branch rather than one per platform.
- */
-object PageResolvers {
-    fun resolve(url: String): PageMedia? =
-        when {
-            NewgroundsCdn.isNewgrounds(url) -> NewgroundsCdn.resolve(url)
-            FacebookCdn.isFacebook(url) -> FacebookCdn.resolve(url)
-            // LAST, deliberately. DirectFileCdn claims by URL SHAPE rather than by host, so left
-            // earlier it would swallow a Facebook video URL ending in .mp4 and resolve it as an
-            // anonymous file -- losing the title, uploader and thumbnail the site-specific
-            // resolver above knows how to get. Generic goes after specific, always.
-            directFileEnabled() && DirectFileCdn.isDirectCandidate(url) ->
-                DirectFileCdn.resolve(url)
-            else -> null
-        }
-
-    fun claims(url: String): Boolean =
-        NewgroundsCdn.isNewgrounds(url) ||
-            FacebookCdn.isFacebook(url) ||
-            (directFileEnabled() && DirectFileCdn.isDirectCandidate(url))
-
-    private fun directFileEnabled(): Boolean = DIRECT_FILE_FIRST.getBoolean()
+    internal fun parseVariants(body: String): List<PageVariant> =
+        Regex(""""mediaDefinitions"\s*:\s*(\[.*?\}\])""", RegexOption.DOT_MATCHES_ALL)
+            .find(body)
+            ?.let { JsonWalk.parse(it.groupValues[1]) }
+            .items
+            .filter { it["format"].text == "hls" }
+            .mapNotNull { d ->
+                val height = d["quality"].int
+                d["videoUrl"].text?.takeIf { height > 0 }?.let { PageVariant("ph-${height}p", it, height, 0L) }
+            }
+            .distinctBy { it.height }
+            .sortedByDescending { it.height }
 }
 
 /**

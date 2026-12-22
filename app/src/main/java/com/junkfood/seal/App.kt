@@ -1,6 +1,11 @@
 package com.junkfood.seal
 
+// Modified by the Trawl project on 2026-12-22 (GPL-3.0 section 5(a)).
+// Changes: downloads are kept alive by DownloadKeepAlive; App knows whether it is on screen; low
+// memory no longer drops the queue's network callback; a crash is noted for the next start.
+
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -12,6 +17,7 @@ import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.IBinder
 import androidx.core.content.getSystemService
 import coil3.ImageLoader
@@ -21,6 +27,7 @@ import coil3.video.VideoFrameDecoder
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.crossfade
 import com.google.android.material.color.DynamicColors
+import com.junkfood.seal.download.DownloadKeepAlive
 import com.junkfood.seal.download.DownloaderV2
 import com.junkfood.seal.download.DownloaderV2Impl
 import com.junkfood.seal.ui.page.download.HomePageViewModel
@@ -40,9 +47,11 @@ import com.junkfood.seal.util.FileUtil.createEmptyFile
 import com.junkfood.seal.util.FileUtil.getCookiesFile
 import com.junkfood.seal.util.FileUtil.getExternalDownloadDirectory
 import com.junkfood.seal.util.FileUtil.getExternalPrivateDownloadDirectory
+import com.junkfood.seal.util.LAST_EXIT_CRASHED
 import com.junkfood.seal.util.NotificationUtil
 import com.junkfood.seal.util.PreferenceUtil
 import com.junkfood.seal.util.PreferenceUtil.getString
+import com.junkfood.seal.util.PreferenceUtil.updateBoolean
 import com.junkfood.seal.util.PreferenceUtil.updateString
 import com.junkfood.seal.util.makeToast
 import com.junkfood.seal.util.SDCARD_URI
@@ -114,6 +123,7 @@ class App : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         MMKV.initialize(this)
+        registerActivityLifecycleCallbacks(visibility)
 
         startKoin {
             androidLogger()
@@ -179,6 +189,7 @@ class App : Application(), SingletonImageLoader.Factory {
 
         Thread.setDefaultUncaughtExceptionHandler { _, e ->
             try {
+                LAST_EXIT_CRASHED.updateBoolean(true)
                 GlobalContext.getOrNull()?.get<DownloaderV2>()?.cleanup()
                 startCrashReportActivity(e)
             } catch (secondary: Throwable) {
@@ -189,10 +200,35 @@ class App : Application(), SingletonImageLoader.Factory {
         }
     }
 
-    override fun onLowMemory() {
-        super.onLowMemory()
-        GlobalContext.getOrNull()?.get<DownloaderV2>()?.cleanup()
-    }
+    // No onLowMemory() cleanup: it unregistered the queue's network callback and dropped its wake
+    // lock while downloads were still running, and nothing ever put either back.
+
+    /** Counts started activities, quick download's included: a foreground start needs one. */
+    private val visibility =
+        object : ActivityLifecycleCallbacks {
+            private var started = 0
+
+            override fun onActivityStarted(activity: Activity) {
+                started++
+                isVisible = true
+                DownloadKeepAlive.onVisible()
+            }
+
+            override fun onActivityStopped(activity: Activity) {
+                started = (started - 1).coerceAtLeast(0)
+                isVisible = started > 0
+            }
+
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+
+            override fun onActivityResumed(activity: Activity) {}
+
+            override fun onActivityPaused(activity: Activity) {}
+
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+
+            override fun onActivityDestroyed(activity: Activity) {}
+        }
 
     private fun startCrashReportActivity(th: Throwable) {
         th.printStackTrace()
@@ -213,6 +249,11 @@ class App : Application(), SingletonImageLoader.Factory {
         lateinit var applicationScope: CoroutineScope
         lateinit var connectivityManager: ConnectivityManager
         lateinit var packageInfo: PackageInfo
+
+        /** At least one of Trawl's activities is started. */
+        @Volatile
+        var isVisible = false
+            private set
 
         @Volatile var isServiceRunning = false
         @Volatile private var boundDownloadService: DownloadService? = null
@@ -289,14 +330,17 @@ class App : Application(), SingletonImageLoader.Factory {
             }
         }
 
+        /** Only [DownloadKeepAlive] calls this: it alone knows whether anyone still needs it. */
         fun stopService() {
-            if (!isServiceRunning) return
-            try {
-                isServiceRunning = false
-                boundDownloadService = null
-                context.applicationContext.run { unbindService(connection) }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            isServiceRunning = false
+            boundDownloadService = null
+            runCatching { context.applicationContext.unbindService(connection) }
+            // Started as well as bound: a start whose bind never connected would otherwise leave
+            // the service and its notification up for good.
+            runCatching {
+                context.applicationContext.stopService(
+                    Intent(context.applicationContext, DownloadService::class.java)
+                )
             }
         }
 

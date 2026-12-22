@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.junkfood.seal.ui.theme.LocalTrawlTokens
 import com.junkfood.seal.util.TRAWL_DIRECT
+import com.junkfood.seal.util.TRAWL_POST
 
 /**
  * The platform, from the URL rather than from the stored extractor name.
@@ -59,7 +60,7 @@ fun platformLabel(url: String): String {
 }
 
 /** Whether a history row was produced by a Trawl resolver rather than by yt-dlp. */
-fun wasDirect(extractor: String?): Boolean = extractor == TRAWL_DIRECT
+fun wasDirect(extractor: String?): Boolean = extractor == TRAWL_DIRECT || extractor == TRAWL_POST
 
 /** Where it came from. Outlined and muted -- context, not a headline. */
 @Composable

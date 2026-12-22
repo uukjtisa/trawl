@@ -172,7 +172,9 @@ import com.junkfood.seal.util.DownloadType.Command
 import com.junkfood.seal.util.DownloadType.Playlist
 import com.junkfood.seal.util.DownloadType.Video
 import com.junkfood.seal.util.DownloadType.entries
+import com.junkfood.seal.util.AUDIO_BITRATE
 import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.ResolveTrace
 import com.junkfood.seal.util.EXTRACT_AUDIO
 import com.junkfood.seal.util.FORMAT_SELECTION
 import com.junkfood.seal.util.PreferenceStrings
@@ -347,9 +349,8 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
             when (this) {
                 is Action.FetchFormats -> url
                 is Action.FetchPlaylist -> url
-                else -> {
-                    throw IllegalArgumentException()
-                }
+                is Action.FetchDirectFormats -> url
+                else -> ""
             }
         }
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -364,6 +365,7 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.padding(top = 12.dp),
         )
+        ResolveTraceView(Modifier.padding(horizontal = 20.dp).padding(top = 16.dp))
         Text(
             text = state.throwable.message.toString(),
             style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
@@ -384,7 +386,8 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
                     view.longPressHapticFeedback()
                     clipboardManager.setText(
                         AnnotatedString(
-                            App.getVersionReport() + "\nURL: ${url}\n${state.throwable.message}"
+                            App.getVersionReport() +
+                                "\nURL: ${url}\n${ResolveTrace.report(url)}\n${state.throwable.message}"
                         )
                     )
                     context.makeToast(R.string.error_copied)
@@ -464,7 +467,7 @@ private fun DownloadDialogContent(
             }
 
             is Loading -> {
-                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 120.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 64.dp)) {
                     Box(
                         modifier = Modifier.align(Alignment.CenterHorizontally),
                         contentAlignment = Alignment.Center,
@@ -478,6 +481,13 @@ private fun DownloadDialogContent(
                             contentDescription = null,
                             modifier = Modifier.size(52.dp),
                         )
+                    }
+                    ResolveTraceView(Modifier.padding(horizontal = 24.dp).padding(top = 32.dp))
+                    TextButton(
+                        onClick = { onActionPost(Action.HideSheet) },
+                        modifier = Modifier.align(Alignment.End).padding(horizontal = 16.dp),
+                    ) {
+                        Text(stringResource(R.string.cancel))
                     }
                 }
             }
@@ -583,6 +593,8 @@ fun DirectFormatSheet(
                                 formatIdString = format.formatId.orEmpty(),
                                 convertAudio = state.audio,
                                 audioConvertFormat = container,
+                                // Read now: the sheet saves the choice, after preferences were read.
+                                audioBitrate = AUDIO_BITRATE.getInt(),
                             ),
                     )
                 )

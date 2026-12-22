@@ -340,6 +340,8 @@ class BubbleService :
             compose {
                 BubblePanel(
                     onAction = ::runAction,
+                    onRetryFailed = { downloader.retryAllFailed() },
+                    onClear = BubbleTasks::forgetSettled,
                     onDownload = ::startDownload,
                     onReadClipboard = ::readClipboard,
                     onInputFocus = ::liftForKeyboard,

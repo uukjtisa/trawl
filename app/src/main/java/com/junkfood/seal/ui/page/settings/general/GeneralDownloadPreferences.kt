@@ -106,14 +106,19 @@ import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import com.junkfood.seal.util.X_CDN_FIRST
 import androidx.compose.material.icons.outlined.Bolt
-import com.junkfood.seal.util.TIKTOK_CDN_FIRST
+import com.junkfood.seal.util.BatteryUtil
+import com.junkfood.seal.util.DirectResolvers
+import androidx.compose.material.icons.outlined.BatteryChargingFull
 import androidx.compose.material.icons.outlined.MusicNote
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: () -> Unit) {
+fun GeneralDownloadPreferences(
+    onNavigateBack: () -> Unit,
+    navigateToDirectSites: () -> Unit,
+    navigateToTemplate: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val hapticFeedback = LocalHapticFeedback.current
@@ -321,31 +326,24 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
                 }
 
                 item {
-                    var xCdn by remember { mutableStateOf(X_CDN_FIRST.getBoolean()) }
-                    PreferenceSwitch(
-                        title = stringResource(R.string.x_cdn_first),
-                        description = stringResource(R.string.x_cdn_first_desc),
+                    PreferenceItem(
+                        title = stringResource(R.string.direct_sites),
+                        description = stringResource(R.string.direct_sites_desc, DirectResolvers.all.size),
                         icon = Icons.Outlined.Bolt,
-                        isChecked = xCdn,
-                        onClick = {
-                            xCdn = !xCdn
-                            PreferenceUtil.updateValue(X_CDN_FIRST, xCdn)
-                        },
+                        onClick = navigateToDirectSites,
                     )
                 }
 
-                item {
-                    var ttCdn by remember { mutableStateOf(TIKTOK_CDN_FIRST.getBoolean()) }
-                    PreferenceSwitch(
-                        title = stringResource(R.string.tiktok_cdn_first),
-                        description = stringResource(R.string.tiktok_cdn_first_desc),
-                        icon = Icons.Outlined.MusicNote,
-                        isChecked = ttCdn,
-                        onClick = {
-                            ttCdn = !ttCdn
-                            PreferenceUtil.updateValue(TIKTOK_CDN_FIRST, ttCdn)
-                        },
-                    )
+                if (BatteryUtil.keepAliveSteps().isNotEmpty()) {
+                    item {
+                        PreferenceItem(
+                            title = stringResource(R.string.keep_alive_title),
+                            description =
+                                BatteryUtil.keepAliveSteps().map { stringResource(it) }.joinToString(" "),
+                            icon = Icons.Outlined.BatteryChargingFull,
+                            onClick = { BatteryUtil.openKeepAliveSettings(context) },
+                        )
+                    }
                 }
 
                 item { PreferenceSubtitle(text = stringResource(id = R.string.privacy)) }

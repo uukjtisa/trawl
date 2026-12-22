@@ -20,31 +20,21 @@ import androidx.compose.ui.graphics.Color
 
 /**
  * A Trawl colour theme.
- *
- * [SEAL_PLUS] is the inherited Seal Plus look, kept deliberately: the fork did not orphan the
- * extras it inherited, so the palette that came with them stays available. It is marked
- * [isLegacy] so the picker can hide it -- see `showSealTheme` in PreferenceUtil -- and its
- * display name is "Seal +" because that is attribution for a look someone else designed, not
- * Trawl branding. The app still titles itself Trawl while wearing it.
  */
-enum class TrawlTheme(val id: String, val displayName: String, val isLegacy: Boolean = false) {
+enum class TrawlTheme(val id: String, val displayName: String) {
     EMBER("ember", "Ember"),
     HEARTH("hearth", "Hearth"),
     GROVE("grove", "Grove"),
     PLUM("plum", "Plum"),
     SNOW("snow", "Snow"),
-    SLATE("slate", "Slate"),
-    SEAL_PLUS("sealplus", "Seal +", isLegacy = true);
+    SLATE("slate", "Slate");
 
     companion object {
         /** Warm, low-blue dark is the house direction. */
         val Default = EMBER
 
+        /** An id no longer offered (the inherited theme, removed 2026-12-22) reads as the default. */
         fun fromId(id: String?): TrawlTheme = entries.firstOrNull { it.id == id } ?: Default
-
-        /** The picker's contents. Hiding the legacy theme must not strand anyone already on it. */
-        fun visible(showLegacy: Boolean): List<TrawlTheme> =
-            if (showLegacy) entries else entries.filterNot { it.isLegacy }
     }
 }
 
@@ -154,16 +144,6 @@ private val SlatePalette = Palette(
     a1 = 0xFF242A31, a2 = 0xFF1C2127, a3 = 0xFF131619, mote = 0xFFC6CFD8,
 )
 
-// The inherited look. These values are identical to GradientDarkColors -- the mockup's sealplus
-// block was transcribed FROM that file, so the two agreeing is the point, not a coincidence.
-private val SealPlusPalette = Palette(
-    bg = 0xFF0A0A0F, surface = 0xFF14141F, surfVar = 0xFF1A1A2E, surfCon = 0xFF1E1E2F,
-    surfHigh = 0xFF25253A, primary = 0xFF5B47E5, primary2 = 0xFF8B5CF6, accent = 0xFFA855F7,
-    text = 0xFFFAFAFA, text2 = 0xFFA9A9BC, outline = 0xFF35354A, onPrimary = 0xFFFFFFFF,
-    glassTint = 0xFFFFFFFF, glassLine = 0x1AFFFFFF,
-    a1 = 0xFF191434, a2 = 0xFF2A1140, a3 = 0xFF12102A, mote = 0xFF8B5CF6,
-)
-
 private val TrawlTheme.palette: Palette
     get() = when (this) {
         TrawlTheme.EMBER -> EmberPalette
@@ -172,7 +152,6 @@ private val TrawlTheme.palette: Palette
         TrawlTheme.PLUM -> PlumPalette
         TrawlTheme.SNOW -> SnowPalette
         TrawlTheme.SLATE -> SlatePalette
-        TrawlTheme.SEAL_PLUS -> SealPlusPalette
     }
 
 /**

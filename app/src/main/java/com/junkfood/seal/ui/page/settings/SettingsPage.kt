@@ -226,11 +226,11 @@ fun SettingsPage(onNavigateBack: () -> Unit, onNavigateTo: (String) -> Unit) {
 
             item {
                 PreferenceItem(
-                    title = stringResource(id = R.string.sealplus_extras),
-                    description = stringResource(id = R.string.sealplus_extras_desc),
+                    title = stringResource(id = R.string.trawl_extras),
+                    description = stringResource(id = R.string.trawl_extras_desc),
                     icon = Icons.Rounded.Stars,
                     trailingIcon = { trailingChevron() },
-                    onClick = { onNavigateTo(Route.SEALPLUS_EXTRAS) },
+                    onClick = { onNavigateTo(Route.TRAWL_EXTRAS) },
                 )
             }
             item {

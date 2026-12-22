@@ -102,7 +102,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import com.junkfood.seal.ui.common.LocalShowSealTheme
 import com.junkfood.seal.ui.theme.LocalTrawlTheme
 import com.junkfood.seal.ui.theme.TrawlTheme
 import com.junkfood.seal.ui.theme.colorScheme
@@ -436,13 +435,6 @@ fun AppearancePreferences(onNavigateBack: () -> Unit, onNavigateTo: (String) -> 
                     isChecked = LocalShowMascot.current,
                     onClick = { PreferenceUtil.switchShowMascot() },
                 )
-                PreferenceSwitch(
-                    title = stringResource(R.string.show_seal_theme),
-                    description = stringResource(R.string.show_seal_theme_desc),
-                    icon = Icons.Outlined.Palette,
-                    isChecked = LocalShowSealTheme.current,
-                    onClick = { PreferenceUtil.switchShowSealTheme() },
-                )
                 PreferenceItem(
                     title = stringResource(R.string.language),
                     icon = Icons.Outlined.Language,
@@ -606,7 +598,6 @@ private fun ThemeSwatch(theme: TrawlTheme, selected: Boolean, onClick: () -> Uni
 @Composable
 private fun TrawlThemePicker() {
     val current = LocalTrawlTheme.current
-    val showLegacy = LocalShowSealTheme.current
     val isDark = LocalDarkTheme.current.isDarkTheme()
     val dynamic = LocalDynamicColorSwitch.current
 
@@ -631,7 +622,7 @@ private fun TrawlThemePicker() {
             horizontalArrangement = Arrangement.spacedBy(9.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            TrawlTheme.visible(showLegacy).forEach { theme ->
+            TrawlTheme.entries.forEach { theme ->
                 ThemeSwatch(theme = theme, selected = theme == current) {
                     PreferenceUtil.modifyTrawlTheme(theme)
                 }
