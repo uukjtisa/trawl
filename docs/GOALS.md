@@ -50,7 +50,7 @@ does not phone home.
 | | Seal / Seal Plus | Trawl |
 |---|---|---|
 | Extraction | yt-dlp only | direct resolvers first, yt-dlp as fallback |
-| X / Twitter | yt-dlp's extractor | X's own syndication endpoint, then a public mirror for restricted posts, then yt-dlp |
+| X / Twitter | yt-dlp's extractor | X's own guest API, then a public mirror for restricted posts, then yt-dlp |
 | TikTok | yt-dlp's extractor | TikTok's mobile share page, then yt-dlp |
 | On failure | the extractor's message | the reason, where the app knows it |
 

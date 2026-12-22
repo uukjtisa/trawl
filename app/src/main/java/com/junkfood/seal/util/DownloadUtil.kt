@@ -1079,6 +1079,10 @@ object DownloadUtil {
         if (url.contains("tiktok.", ignoreCase = true)) {
             addOption("--extractor-args", "tiktok:api_hostname=api22-normal-c-useast2a.tiktokv.com")
         }
+        // Newgrounds' music and older pages go to yt-dlp, which cannot pass the browser check.
+        if (url.contains("://www.newgrounds.com/", true) || url.contains("://newgrounds.com/", true)) {
+            NewgroundsPass.cookies()?.let { addOption("--add-header", "Cookie:$it") }
+        }
     }
 
     private fun YoutubeDLRequest.enableRetryOptions(): YoutubeDLRequest =

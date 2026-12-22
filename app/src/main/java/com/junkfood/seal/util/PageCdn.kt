@@ -272,6 +272,19 @@ object NewgroundsCdn {
 
     fun portalId(url: String): String? = ID.find(url)?.groupValues?.get(1)
 
+    /** The media list, behind the site's browser check. */
+    private fun read(id: String, headers: Map<String, String>): String? {
+        val session = NewgroundsPass.cookies()
+        if (session == null) {
+            PageHttp.lastFailure.set("Newgrounds' browser check did not finish")
+            return null
+        }
+        return PageHttp.text(
+            "https://www.newgrounds.com/portal/video/$id",
+            headers + ("Cookie" to session),
+        )
+    }
+
     fun resolve(url: String): PageMedia? {
         if (!NEWGROUNDS_CDN_FIRST.getBoolean()) return null
         val id = portalId(url) ?: return null
@@ -285,7 +298,12 @@ object NewgroundsCdn {
                 "Accept" to "application/json, text/javascript, */*",
             )
         val body =
-            PageHttp.text("https://www.newgrounds.com/portal/video/$id", headers)
+            read(id, headers)
+                ?: run {
+                    // A session can be withdrawn early. Once more with a fresh one.
+                    NewgroundsPass.expire()
+                    read(id, headers)
+                }
                 ?: run {
                     TrawlLog.i("$TAG: $id portal/video returned nothing")
                     return null

@@ -11,10 +11,11 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-Compose-D98E4A?style=for-the-badge&logo=kotlin&logoColor=white)](#building-it-yourself)
 [![Release](https://img.shields.io/github/v/release/uukjtisa/trawl?style=for-the-badge&color=D98E4A&label=release)](https://github.com/uukjtisa/trawl/releases/latest)
 [![Status](https://img.shields.io/badge/early%20development-C25E3A?style=for-the-badge)](docs/STATUS.md)
+[![Support](https://img.shields.io/badge/Support-Ko--fi-C25E3A?style=for-the-badge&logo=kofi&logoColor=white)](https://ko-fi.com/thethirdy2007)
 
 A personal fork of **[Seal Plus](https://github.com/MaheshTechnicals/Sealplus)**, itself a fork of
 **[Seal](https://github.com/JunkFood02/Seal)**.
-Built by **[uukjtisa](https://github.com/uukjtisa)**.
+Built by **[Niccc2007](https://github.com/uukjtisa)**. Free and open source, always.
 
 </div>
 
@@ -39,6 +40,7 @@ Built by **[uukjtisa](https://github.com/uukjtisa)**.
 - [Installing it](#installing-it)
 - [Building it yourself](#building-it-yourself)
 - [Project status](#project-status)
+- [Support Trawl](#support-trawl)
 - [Credits](#credits)
 - [Licence](#licence)
 - [Documentation](#documentation)
@@ -54,9 +56,9 @@ engine underneath.
 What this fork adds is a second way in.
 
 When yt-dlp's extractor for a site stops working, an ordinary front-end has nothing left to try. It
-shows you an extractor error and that is the end of the download. Trawl resolves four sites itself,
-without yt-dlp's extractor, plus any link that is already a media file, and only falls back to
-yt-dlp when its own attempt comes up empty.
+shows you an extractor error and that is the end of the download. Trawl reads sixteen sites
+itself, without yt-dlp's extractor, plus any link that is already a media file, and only falls back
+to yt-dlp when its own attempt comes up empty.
 
 Every download card shows which route actually ran, `DIRECT` or `YT-DLP`, so you can check that
 claim in the app instead of taking this file's word for it.
@@ -85,34 +87,36 @@ selection &middot; floating window
 
 ## Which sites get what
 
-| Site | How Trawl gets it | Fallback |
-|---|---|---|
-| **X / Twitter** | Trawl's own resolver, via X's syndication endpoint, then a public mirror for age-restricted posts | yt-dlp |
-| **TikTok** | Trawl's own resolver, via TikTok's mobile page and the session cookies its CDN insists on | yt-dlp |
-| **Facebook** | Trawl's own resolver, via the watch page. HD and SD | yt-dlp |
-| **Newgrounds** | Trawl's own resolver, via its portal JSON. Three rungs, age-restricted entries included | yt-dlp |
-| **A link that is already a file** | Trawl's own resolver. Follows redirects and lifts the media out of a player page, then checks the first bytes really are a video before saving | yt-dlp |
-| **YouTube** | yt-dlp | &mdash; |
-| **Everything else** | yt-dlp | &mdash; |
+Trawl tries its own route first on these, and yt-dlp when that comes up empty.
 
-And some NSFW sites, through yt-dlp rather than a Trawl resolver, listed in
+| Site | How Trawl gets it |
+|---|---|
+| **Instagram**, **Threads** | The public post page. Reels, videos and carousels |
+| **TikTok** | The mobile page, then a public mirror for posts TikTok refuses. Slideshows with their song |
+| **X / Twitter** | X's own guest API, then a public mirror for age-restricted posts. Photos too |
+| **Facebook** | The watch page, in HD and SD |
+| **Reddit** | Your own login if you added one, otherwise a public mirror to find the video. Galleries need the login |
+| **Pinterest**, **Bluesky**, **Tumblr**, **Snapchat Spotlight** | Each site's own public endpoint |
+| **Twitch** | Clips and past broadcasts |
+| **Kick** | Clips only. Kick no longer lists the files of past broadcasts |
+| **Imgur**, **Streamable** | Their public APIs, albums included |
+| **Newgrounds** | Its portal data. The site checks your browser first, and Trawl passes that with the phone's own browser engine. No account needed |
+| **A link that is already a file** | Follows redirects, lifts the media out of a player page, and checks the first bytes really are a video |
+
+One adult site is on the list as well, and yt-dlp covers more of them. See
 [docs/SUPPORTED-SITES.md](docs/SUPPORTED-SITES.md).
 
-**Four sites have independent tooling, plus one route for bare media links. That is the whole list.**
+**Everything else goes to yt-dlp**, YouTube included, because yt-dlp is good at it.
 
-YouTube works well here because yt-dlp is good at YouTube, and the same goes for Reddit, Twitch,
-Vimeo and every other site in yt-dlp's catalogue. Trawl adds nothing of its own there. A resolver
-is only worth writing where yt-dlp's extractor is unreliable on Android, so a site yt-dlp handles
-well is not a gap.
+Every site has its own switch in Settings, under Direct sites.
 
-Instagram was tried and does not work signed out: every profile returns the same ~617 KB JavaScript
-shell with no post data in it, and the `/embed/` surface returns the same shell for a real reel.
-The measurements are in [docs/SUPPORTED-SITES.md](docs/SUPPORTED-SITES.md) along with the one other
-site that was measured and rejected.
+**What the mirrors see.** For X, TikTok and Reddit, a public mirror may be asked about a post when
+the site itself refuses. It learns which post you wanted, and nothing about you beyond what any
+website sees. The video still comes from the site. Switch the site off to avoid it.
 
 ### The one that is not a site
 
-The fifth resolver does not belong to a platform. It handles a link that is already a media file,
+The last resolver does not belong to a platform. It handles a link that is already a media file,
 and the ones that only look like it.
 
 Some are honest, and a URL ending in `.mp4` serves an `.mp4`. Others are a shortener pointing at a
@@ -143,7 +147,7 @@ of one.
 
 When a resolver cannot answer it returns nothing, and nothing means *try the next route*. It never
 raises an error of its own, so the worst case is the behaviour the app had before the resolver
-existed. Both resolvers have an off switch in Settings.
+existed. Every resolver has an off switch in Settings.
 
 ### What a resolver is for
 
@@ -156,7 +160,7 @@ Twitter extractor wants a guest token and increasingly a logged-in session, whic
 cookies does not have. Its TikTok path expects a TLS fingerprint the Android build cannot produce,
 because `curl_cffi` is not bundled, and returns `Unable to extract universal data for rehydration`
 on links that open fine in a browser. Others are one header away from working and nobody has
-noticed, which is what the Newgrounds and Facebook resolvers turned out to be.
+noticed, which is what the Facebook and Instagram resolvers turned out to be.
 
 In every case the symptom is the same: a link you can watch on the page will not download.
 
@@ -178,15 +182,21 @@ step to the Kotlin function that implements it, so the two cannot quietly drift 
 
 ## The rest of the app
 
-- **A floating window** that survives leaving the app. Progress per download, pause, retry, a link
-  field, clipboard auto-paste, the session's finished downloads, drag to dismiss.
-- **Seven warm palettes**, optional glass on the chrome, an ambient background and an intro. All of
-  it can be switched off.
-- **A links history** with thumbnails, platform and tool labels, status, and one-tap re-download.
-- **A window switcher** in place of a plain navigation drawer.
-- **Downloads land in your gallery and your music player**, and a tap on a finished row plays it.
-- **No ads, analytics, telemetry or accounts.** Nothing is uploaded. The donation, sponsor and
-  crypto pages inherited from upstream were deleted rather than hidden.
+- **Downloads that keep going** when you leave the app, and pick up again if the system closes it.
+- **A picker for posts with several items.** Choose the pictures and clips, save them as files, or
+  make a slideshow video with the post's song.
+- **Audio, properly.** M4A without re-encoding, or MP3, Opus and OGG at the bitrate you choose, with
+  title and cover art. It also works on a video you already downloaded.
+- **It asks before downloading something twice**, and only when the first file is still there.
+- **A live trace** of which route is being tried while a link resolves, and what each one answered.
+- **A floating window** that survives leaving the app: progress, pause, retry, a link field, and one
+  tap to retry everything that failed.
+- **A links history** you can filter by site and type and sort by date, size or name.
+- **Playlist files.** Open an M3U8 and Trawl downloads its songs.
+- **Works with [Filet](https://github.com/uukjtisa/filet).** With my file manager installed, a
+  finished download opens there from its real folder, not from a copy.
+- **Six palettes**, optional glass, an ambient background and an intro. All of it can be switched off.
+- **No ads, analytics, telemetry or accounts.**
 
 ---
 
@@ -230,6 +240,8 @@ cd trawl
 ./gradlew assembleGenericDebug
 ```
 
+On Windows, `build.bat go` runs the tests, builds the debug app and installs it on a connected phone.
+
 Android Studio opens the project as is. Gradle resolves the JDK 21 toolchain on its own.
 
 | | |
@@ -248,14 +260,20 @@ will not install.
 ## Project status
 
 **[docs/STATUS.md](docs/STATUS.md)** is the honest version: what works, what is half-built, what has
-not been started, and what is missing deliberately. Short summary of the gaps I would fix first:
+not been started, and what is missing deliberately.
 
-- Audio conversion carries no artwork or tags, and there is no way to extract audio from a file you
-  already downloaded.
-- Re-downloading a post you already have makes a second copy silently. The prompt that should ask
-  first is not built.
-- While a link resolves you get a spinner, not a trace of which route is being tried.
-- No resolvers beyond X and TikTok. No tests beyond the Python probes.
+---
+
+<div align="center">
+
+## Support Trawl
+
+**Trawl is made by one person**, a student, in the hours around school. Nothing in it is locked, and
+nothing ever will be. If it has saved you some trouble, even a little helps.
+
+<a href="https://ko-fi.com/thethirdy2007"><img src="https://img.shields.io/badge/Support%20Trawl%20on%20Ko--fi-C25E3A?style=for-the-badge&logo=kofi&logoColor=white" height="44" alt="Support Trawl on Ko-fi"></a>
+
+</div>
 
 ---
 
@@ -271,7 +289,8 @@ full.
 | **[Seal](https://github.com/JunkFood02/Seal)** by JunkFood02 | The original app: its architecture, Compose UI and yt-dlp integration are what this is built on |
 | **[Seal Plus](https://github.com/MaheshTechnicals/Sealplus)** by MaheshTechnicals | Carried the project forward when the original went quiet |
 | **[FFmpeg](https://ffmpeg.org/)** | Media post-processing |
-| **[FixTweet](https://github.com/FixTweet/FixTweet)** | The public resolver Trawl falls back to for restricted X posts |
+| **[FixTweet](https://github.com/FixTweet/FixTweet)** | The public mirror Trawl falls back to for restricted X posts |
+| **[vxReddit](https://github.com/dylanpdx/vxReddit)**, **[TikWM](https://www.tikwm.com/)** | The same, for Reddit and TikTok |
 
 Trawl is not an official build of Seal or Seal Plus, and is not affiliated with either project. It
 uses neither project's name, icon nor branding in the app.

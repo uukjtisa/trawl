@@ -1,7 +1,8 @@
 # Direct resolvers
 
-How Trawl resolves X/Twitter and TikTok links without yt-dlp's extractors, why each route was
-chosen, and what each one cannot do.
+How Trawl resolves links without yt-dlp's extractors, why each route was chosen, and what each one
+cannot do. X and TikTok are covered in depth because they are the awkward ones; the rest are listed
+in [SUPPORTED-SITES.md](SUPPORTED-SITES.md) and registered in one place, `DirectResolvers`.
 
 Every claim below was measured against the live endpoints before the code was written. The probes
 that produced those measurements are in [`tools/`](../tools/) and can be re-run at any time — see
@@ -11,7 +12,7 @@ that produced those measurements are in [`tools/`](../tools/) and can be re-run 
 
 ## The shape of it
 
-Both resolvers do the same job and neither is a downloader:
+Every resolver does the same job and none is a downloader:
 
 ```
 link ──► resolver ──► direct media URL (+ headers, if the CDN needs them)
@@ -24,11 +25,11 @@ the broken part, and it is what carries progress reporting, file naming, the his
 notifications, resume and ffmpeg post-processing. Replacing all of that to save one HTTP GET would
 trade a working system for a worse copy of it.
 
-Both resolvers return `null` for every failure — switched off, not a supported link, no media,
+Every resolver returns `null` for every failure — switched off, not a supported link, no media,
 endpoint down, endpoint changed. `null` means *hand the original URL to yt-dlp and carry on*, so
 the worst case is the behaviour the app had before the resolver existed.
 
-Both are **bridges, not features**. They depend on undocumented endpoints and will eventually rot.
+All are **bridges, not features**. They depend on undocumented endpoints and will eventually rot.
 Each has a Settings switch that turns it off.
 
 ---
@@ -42,40 +43,28 @@ Each has a Settings switch that turns it off.
 yt-dlp's Twitter extractor needs a guest token and increasingly an authenticated session. On a
 phone with no cookies it fails often, and confusingly.
 
-### Tier 1 — X's syndication endpoint
+### Tier 1 — the site's own guest API
 
-X's own embed widget resolves a post through a public endpoint, and so can we:
+x.com shows a single post to people who are not signed in. Its page asks for a guest token and then
+runs one query, and Trawl does the same (`XGuest.kt`):
 
 ```
-GET https://cdn.syndication.twimg.com/tweet-result?id=<status_id>&token=<token>&lang=en
+POST https://api.x.com/1.1/guest/activate.json
+GET  https://x.com/i/api/graphql/<query id>/TweetResultByRestId?variables=...&features=...
 ```
 
-The `token` is derived from the status id — `((id / 1e15) * π)` rendered in base 36 with zeros and
-the decimal point stripped. It is computed rather than hard-coded, because a fixed token is
-refused for ids it was not derived from. Kotlin has no fractional base-36 formatter, hence the
-long-hand conversion in `base36()`.
+The bearer token is the public one the web page ships. It identifies the site, not a person.
 
-A browser `User-Agent` is required; without one the endpoint returns 403.
+Until December 2026 this tier was the embed widget's syndication endpoint. X closed it: measured on
+2026-12-22, it answers `403` for every post.
 
-The response carries the full variant ladder — every MP4 rendition X serves, with bitrates. Trawl
-publishes all of them as selectable formats, so the picker shows real resolutions and real byte
-counts instead of the single nameless entry yt-dlp's generic extractor would report for a direct
-file. Sizes come from a `HEAD` per variant, on a short timeout: an absent size is honest, a guessed
-one is not.
-
-HLS (`application/x-mpegURL`) variants are ignored — a playlist needs a player, not a downloader.
+The response carries the full variant ladder, so the picker shows real resolutions. Sizes come from
+a `HEAD` per variant: an absent size is honest, a guessed one is not. HLS variants are ignored.
 
 ### Tier 2 — a public mirror, for restricted posts
 
-Age-restricted and sensitive posts come back from the syndication endpoint as a tombstone with no
-media at all:
-
-```json
-{ "__typename": "TweetTombstone" }
-```
-
-That is X gating content server-side for signed-out clients. There is nothing in the response to
-parse and no cleverness that changes it.
+Age-restricted posts come back marked unavailable to signed-out visitors, with no media at all.
+There is nothing in the response to parse and no cleverness that changes it.
 
 For those, Trawl falls back to the public [FixTweet](https://github.com/FixTweet/FixTweet)
 resolver, which does answer for them and returns the same `video.twimg.com` renditions plus a
@@ -91,9 +80,7 @@ then only the *lookup* crosses it. The video bytes still come straight from `vid
 
 ### What it cannot do
 
-- Protected (private) accounts. Neither tier can see those.
-- Photo-only posts — no video means no result, and the link goes to yt-dlp, which does handle
-  images.
+- Protected (private) accounts, and deleted posts. Neither tier can see those, and the error says so.
 
 ---
 
@@ -144,7 +131,6 @@ minutes rather than X's ten — a stale entry here is not a slow download, it is
 ### What it cannot do
 
 - Private, removed or region-locked posts — the page has no `itemStruct` and the resolver says so.
-- Photo posts (slideshows). No video, no result.
 
 ---
 
