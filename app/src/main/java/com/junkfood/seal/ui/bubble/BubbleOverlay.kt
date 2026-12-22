@@ -357,7 +357,7 @@ fun BubbleDropTarget(ui: BubbleUi) {
  * running download, you resume a paused one, and a failed one wants retrying, not deleting.
  */
 @Composable
-fun BubblePanel(
+internal fun BubblePanel(
     onAction: (String, BubbleAction) -> Unit,
     onRetryFailed: () -> Unit,
     onClear: () -> Unit,
