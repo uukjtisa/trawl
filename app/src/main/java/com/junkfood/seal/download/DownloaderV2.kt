@@ -37,6 +37,7 @@ import com.junkfood.seal.util.PostSaver
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.AUTO_RETRIES
 import com.junkfood.seal.util.DirectResolvers
+import com.junkfood.seal.util.PageWatch
 import com.junkfood.seal.util.withReason
 import com.junkfood.seal.util.LAST_EXIT_CRASHED
 import com.junkfood.seal.util.MAX_CONCURRENT_DOWNLOADS
@@ -498,6 +499,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
             notBefore.remove(id)
             return false
         }
+        PageWatch.forget(url)
         val wait = RetryPolicy.waitMs(attempt)
         TrawlLog.i("Try $attempt of $allowed in ${wait / 1000}s: ${throwable.message?.take(200)}")
         notBefore[id] = System.currentTimeMillis() + wait
@@ -646,6 +648,8 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                         needsFormats = false,
                     )
                     .onSuccess {
+                        // Cancelled while a page was being watched, which nothing can interrupt.
+                        if (task.downloadState !is FetchingInfo) return@onSuccess
                         retryCountMap.remove(id)
                         info = it
                         downloadState = ReadyWithInfo
@@ -955,6 +959,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     private fun Task.restartImpl() {
         val preState = downloadState
         if (preState !is DownloadState.Restartable) return
+        PageWatch.forget(url)
         retryCountMap.remove(id)
         notBefore.remove(id)
         downloadState = startStateFor(preState.action)

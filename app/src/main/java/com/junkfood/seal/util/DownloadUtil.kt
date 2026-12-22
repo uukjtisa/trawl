@@ -66,6 +66,7 @@ const val TRAWL_DIRECT = "TrawlDirect"
 
 private const val TRACE_TRAWL = "Trawl"
 private const val TRACE_YT_DLP = "yt-dlp"
+private const val TRACE_PAGE = "Page player"
 private const val SITE_SAID = "Reason: "
 
 /** The one-line reason at the top of an error, for the card. Null when there is none. */
@@ -442,6 +443,17 @@ object DownloadUtil {
                             url, TRACE_YT_DLP, ResolveTrace.Outcome.FAILED, it.message.orEmpty().take(300),
                         )
                     }
+            // Nothing could read it. A browser still can: open the page and see what plays.
+            if (tweet == null && tok == null && page == null && playlistIndex == null) {
+                val error = info.exceptionOrNull()
+                if (
+                    error != null &&
+                        error !is YoutubeDL.CanceledException &&
+                        PageWatch.worthIt(url, error.message) &&
+                        ResolveTrace.route(url, TRACE_PAGE) { PageWatch.find(url) } != null
+                )
+                    return fetchVideoInfoFromUrl(url, null, taskKey, preferences, needsFormats)
+            }
             // Same reasoning as the tweet and TikTok copies below: yt-dlp saw a bare MP4 on a CDN
             // host, so left alone it reports the CDN path as the title and stores that signed URL
             // in the history -- a row that can never be re-downloaded.
@@ -1044,7 +1056,10 @@ object DownloadUtil {
      */
     private val pageCache = ConcurrentHashMap<String, Pair<Long, PageMedia?>>()
 
-    private fun resolvePage(url: String): PageMedia? {
+    private fun resolvePage(url: String): PageMedia? =
+        resolveOwn(url) ?: PageWatch.remembered(url)
+
+    private fun resolveOwn(url: String): PageMedia? {
         val resolver = DirectResolvers.of(url)?.page ?: return null
         val now = System.currentTimeMillis()
         pageCache[url]?.let { (at, cached) -> if (now - at < 120_000L) return cached.playable() }
@@ -1520,7 +1535,13 @@ object DownloadUtil {
             // Cached from the info fetch a moment ago, so this is not a second round trip.
             val tweet = resolveTweet(url)
             val tok = if (tweet == null) resolveTok(url) else null
-            val page = if (tweet == null && tok == null) resolvePage(url) else null
+            val page =
+                if (tweet != null || tok != null) null
+                else
+                    resolvePage(url)
+                        // Found by opening the page, too long ago or before a restart. yt-dlp
+                        // cannot read that page, so the addresses have to be found again.
+                        ?: if (PageWatch.isOurs(videoInfo.id)) PageWatch.find(url) else null
             // A one-tap download names no format, so the preset saved for this platform chooses,
             // on the same ladder the format sheet shows. It used to be read by that sheet only,
             // and a one-tap download always took the default rung.

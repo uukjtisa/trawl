@@ -915,6 +915,8 @@
     <string name="peek_action">Get Peek</string>
     <string name="direct_sites">Direct sites</string>
     <string name="direct_sites_desc">%1$d sites Trawl reads by itself, one switch each</string>
+    <string name="page_watch">Any other page</string>
+    <string name="page_watch_desc">When everything else fails, opens the page out of sight and takes the video its player loads</string>
     <string name="direct_sites_info">Trawl reads these sites itself first. If that does not work, or the switch is off, yt-dlp takes over.</string>
     <string name="custom_number">Custom</string>
     <string name="pick_items">Pick items</string>

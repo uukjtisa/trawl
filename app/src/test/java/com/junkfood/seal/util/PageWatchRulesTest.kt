@@ -1,0 +1,87 @@
+package com.junkfood.seal.util
+
+// NEW FILE (Trawl project, 2026-12-22). Not inherited from upstream.
+
+import com.junkfood.seal.util.PageWatchRules.Found
+import com.junkfood.seal.util.PageWatchRules.Kind
+import com.junkfood.seal.util.PageWatchRules.Player
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PageWatchRulesTest {
+    private val none = emptyMap<String, String>()
+
+    private fun list(name: String, seconds: Double, height: Int = 0, master: Boolean = false) =
+        Found("https://cdn/$name.m3u8", Kind.LIST, none, seconds, listOf(PageVariant("v", "u", height, 0)), master)
+
+    private fun file(name: String) =
+        Found("https://cdn/$name.mp4", Kind.FILE, none, 0.0, listOf(PageVariant("v", "u", 0, 9)))
+
+    private fun player(src: String, seconds: Double) = Player(src, seconds, 1.0, "https://page/")
+
+    @Test
+    fun `an address says whether it is worth asking for`() {
+        assertEquals(Kind.LIST, PageWatchRules.kindOf("https://a/x/master.m3u8?t=1", none))
+        assertEquals(Kind.LIST, PageWatchRules.kindOf("https://a/x.mpd", none))
+        assertEquals(Kind.FILE, PageWatchRules.kindOf("https://a/v.mp4", none))
+        assertNull("one piece of a stream", PageWatchRules.kindOf("https://a/seg-1.ts", mapOf("Range" to "bytes=0-")))
+        assertNull("a page", PageWatchRules.kindOf("https://a/watch", none))
+        // CapCut and TikTok name nothing: only the player's own way of asking gives them away.
+        assertEquals(Kind.FILE, PageWatchRules.kindOf("https://a/video/tos/x/", mapOf("range" to "bytes=0-")))
+    }
+
+    @Test
+    fun `an ad is refused, whatever it calls itself`() {
+        val ad = "https://redirector.gvt1.com/videoplayback/id/98/file/file.mp4"
+        assertTrue(PageWatchRules.isAd(ad))
+        assertNull(PageWatchRules.kindOf(ad, none))
+        assertFalse(PageWatchRules.isAd("https://hls.ted.com/project_masters/12200/manifest.m3u8"))
+    }
+
+    @Test
+    fun `players yt-dlp knows go to yt-dlp`() {
+        assertTrue(PageWatchRules.isEmbed("https://www.youtube.com/embed/MP-lOxh-F3g?autoplay=0"))
+        assertTrue(PageWatchRules.isEmbed("https://geo.dailymotion.com/player/x1.html?video=k5"))
+        assertFalse(PageWatchRules.isEmbed("https://www.youtube.com/iframe_api"))
+    }
+
+    @Test
+    fun `playlists tell their length and qualities, and whether they can be saved`() {
+        val master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=1920x1080\nhi.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=640x360\nlo.m3u8\n"
+        assertTrue(PageWatchRules.canSave(master))
+        assertEquals("hi.m3u8", PageWatchRules.firstChild(master))
+        assertEquals(listOf(1080, 360), PageWatchRules.variants(master, "u").map { it.height })
+        val media = "#EXTM3U\n#EXTINF:10.0,\na.ts\n#EXTINF:4.5,\nb.ts\n"
+        assertFalse("still live", PageWatchRules.canSave(media))
+        assertTrue(PageWatchRules.canSave("$media#EXT-X-ENDLIST"))
+        assertEquals(14.5, PageWatchRules.seconds(media), 0.01)
+        assertFalse(PageWatchRules.canSave("#EXTM3U\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"skd://x\"\n#EXT-X-ENDLIST"))
+        val mpd = "<MPD type=\"static\" mediaPresentationDuration=\"PT1H2M3.5S\"><Representation height=\"720\"/></MPD>"
+        assertTrue(PageWatchRules.canSave(mpd))
+        assertEquals(3723.5, PageWatchRules.seconds(mpd), 0.01)
+        assertEquals(720, PageWatchRules.variants(mpd, "u").single().height)
+        assertFalse(PageWatchRules.canSave("<html>not found</html>"))
+    }
+
+    @Test
+    fun `among many videos, the page's own is chosen`() {
+        val own = file("own")
+        assertEquals(own, PageWatchRules.pick(listOf(list("other", 99.0, 1080, true), own), player("https://cdn/own.mp4?t=2", 50.0)))
+        // Al Jazeera: two whole videos were asked for, and the player is showing the shorter one.
+        val shown = list("a", 146.2, 1080, true)
+        assertEquals(shown, PageWatchRules.pick(listOf(list("b", 180.0, 1080, true), shown), player("blob:x", 146.0)))
+        // TED: the sound alone lasts as long as the talk.
+        val whole = list("master", 567.0, 1080, true)
+        assertEquals(whole, PageWatchRules.pick(listOf(list("audio", 567.0), list("low", 567.0, 180), whole), player("blob:x", 567.0)))
+    }
+
+    @Test
+    fun `nothing is better than the wrong video`() {
+        assertNull(PageWatchRules.pick(listOf(list("preview", 26.0, 360, true)), player("blob:x", 567.0)))
+        assertNull(PageWatchRules.pick(emptyList(), null))
+        assertEquals("no player to compare with", "https://cdn/long.m3u8", PageWatchRules.pick(listOf(list("short", 9.0), list("long", 90.0)), null)?.url)
+    }
+}

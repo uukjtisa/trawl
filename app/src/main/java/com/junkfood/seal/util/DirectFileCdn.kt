@@ -316,9 +316,13 @@ object DirectFileCdn {
      * Returns the container name and the total size, or null. A server that claims `video/mp4` and
      * serves an HTML error page fails here, which is the entire reason this stage exists.
      */
-    private fun verify(url: String, referer: String?): Pair<String, Long>? {
+    private fun verify(url: String, referer: String?): Pair<String, Long>? =
+        verify(url, headers(url, referer))
+
+    /** The container and the size, or null when the first bytes are not a video or a sound. */
+    internal fun verify(url: String, headers: Map<String, String>): Pair<String, Long>? {
         val b = Request.Builder().url(url).header("Range", "bytes=0-${SNIFF_BYTES - 1}")
-        headers(url, referer).forEach { (k, v) -> b.header(k, v) }
+        headers.forEach { (k, v) -> b.header(k, v) }
         return runCatching {
                 client.newCall(b.build()).execute().use { r ->
                     if (r.code != 200 && r.code != 206) return@use null
