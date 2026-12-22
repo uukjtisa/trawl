@@ -130,7 +130,8 @@ internal class PageCatch(private val scope: CoroutineScope) {
             ordered.map {
                 val seconds = if (it == best && playing != null && playing.seconds > 0) playing.seconds else it.seconds
                 val media = PageWatch.media(page, title, image, it, seconds)
-                if (it.url == page) media.copy(title = title) else media
+                // On YouTube's own page the page's name is the video's.
+                if (PageWatchRules.isYouTubeVideo(it.url)) media.copy(title = title) else media
             }
     }
 

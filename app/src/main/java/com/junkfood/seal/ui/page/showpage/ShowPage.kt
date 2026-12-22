@@ -229,6 +229,9 @@ fun ShowPage(url: String, onNavigateBack: () -> Unit, downloader: DownloaderV2 =
                                     progress = now
                                 }
 
+                                // A site that swaps videos names the new one without loading a page.
+                                override fun onReceivedTitle(view: WebView, name: String?) = catch.named(view)
+
                                 override fun onCreateWindow(
                                     view: WebView,
                                     isDialog: Boolean,
