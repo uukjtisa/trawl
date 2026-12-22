@@ -160,6 +160,7 @@ import androidx.compose.material.icons.outlined.MusicNote
 import com.junkfood.seal.ui.page.downloadv2.configure.SaveAudioSheet
 import com.junkfood.seal.util.MediaKind
 import com.junkfood.seal.util.FileFacts
+import com.junkfood.seal.util.shortReason
 import com.junkfood.seal.util.FileUtil
 import java.io.File
 import java.util.Calendar
@@ -1864,7 +1865,9 @@ fun ActiveDownloadCard(
         }
         is Task.DownloadState.Paused -> if (progress >= 0) stringResource(R.string.status_paused) + " ${(progress * 100).toInt()}%" else stringResource(R.string.status_paused)
         is Task.DownloadState.Canceled -> stringResource(R.string.status_canceled)
-        is Task.DownloadState.Error -> stringResource(R.string.download_error)
+        is Task.DownloadState.Error ->
+            shortReason(downloadState.message)?.replaceFirstChar { it.uppercase() }
+                ?: stringResource(R.string.download_error)
         is Task.DownloadState.Completed -> stringResource(R.string.completed) + " 100%"
         is Task.DownloadState.FetchingInfo -> stringResource(R.string.fetching_info)
         // Idle = waiting for a download slot to open; ReadyWithInfo = info fetched, waiting to start

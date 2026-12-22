@@ -7,8 +7,8 @@ package com.junkfood.seal.util
 // WHY THIS EXISTS. yt-dlp's Twitter extractor needs a guest token and increasingly an
 // authenticated session; on a phone with no cookies it fails often and confusingly. But the video
 // files themselves sit on video.twimg.com and are served without auth to anyone who knows the
-// URL. X's own embed widget looks that URL up through a public syndication endpoint, and so can
-// we -- no login, no guest token, no rate-limited GraphQL.
+// URL. Until December 2026 X's embed widget had a public endpoint that named it; X closed that, so
+// XGuest now asks the way the website does for a visitor who is not signed in.
 //
 // WHAT "NON-YT-DLP" MEANS HERE, EXACTLY. The EXTRACTION is ours: the tweet is resolved to a set
 // of direct MP4s by this file alone, with no Twitter extractor involved, and the format ladder
@@ -31,8 +31,6 @@ package com.junkfood.seal.util
 
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
-import kotlin.math.floor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -167,48 +165,6 @@ object TwitterCdn {
     fun statusId(url: String): String? = STATUS.find(url)?.groupValues?.get(1)
 
     /**
-     * The syndication endpoint's token.
-     *
-     * X's embed widget derives it from the status id: `((id / 1e15) * PI)` rendered in base 36
-     * with zeros and the decimal point stripped. Reimplemented rather than hard-coded because a
-     * fixed token is refused for ids it was not derived from. Verified against the live endpoint.
-     *
-     * Kotlin has no fractional base-36 formatter, hence the long-hand conversion.
-     */
-    internal fun token(id: String): String {
-        val n = (id.toDoubleOrNull() ?: return "a") / 1e15 * Math.PI
-        return base36(n).replace(Regex("(0+|\\.)"), "").ifBlank { "a" }
-    }
-
-    private fun base36(value: Double): String {
-        val digits = "0123456789abcdefghijklmnopqrstuvwxyz"
-        val v = abs(value)
-        var whole = floor(v).toLong()
-        var frac = v - whole
-        val sb = StringBuilder()
-        if (whole == 0L) {
-            sb.append('0')
-        } else {
-            val tmp = StringBuilder()
-            while (whole > 0) {
-                tmp.append(digits[(whole % 36).toInt()])
-                whole /= 36
-            }
-            sb.append(tmp.reverse())
-        }
-        sb.append('.')
-        var i = 0
-        while (frac > 0.0 && i < 20) {
-            frac *= 36
-            val d = floor(frac).toInt().coerceIn(0, 35)
-            sb.append(digits[d])
-            frac -= d
-            i++
-        }
-        return sb.toString()
-    }
-
-    /**
      * Resolves a tweet URL to its media, or null if anything at all goes wrong.
      *
      * Null is not an error to report -- it is the signal to hand the original URL to yt-dlp and
@@ -233,13 +189,7 @@ object TwitterCdn {
         fetchViaSyndication(id) ?: fetchViaMirror(id)
 
     private fun fetchViaSyndication(id: String): TweetMedia? {
-        val body = request(id, token(id)) ?: request(id, "a") ?: return null
-        val root =
-            runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
-                ?: run {
-                    TrawlLog.i("$TAG: $id did not return JSON")
-                    return null
-                }
+        val root = XGuest.tweet(id) ?: return null
 
         // Age-restricted and sensitive posts answer with a tombstone and no media. That is a real
         // limitation of an unauthenticated endpoint, not a parse failure, and it should read as
@@ -273,8 +223,7 @@ object TwitterCdn {
             title = buildTitle(handle, text, id),
             uploader = name.ifBlank { handle },
             thumbnail =
-                root["mediaDetails"]
-                    ?.jsonArray
+                (root["mediaDetails"] as? JsonArray)
                     ?.firstOrNull()
                     ?.jsonObject
                     ?.get("media_url_https")
@@ -390,7 +339,7 @@ object TwitterCdn {
      */
     fun post(url: String): PageMedia? {
         val id = statusId(url) ?: return null
-        return (request(id, token(id)) ?: request(id, "a"))?.let { parsePost(it, id) }
+        return XGuest.tweet(id)?.let { parsePost(it, id) }
             ?: PageHttp.text(
                     "https://api.fxtwitter.com/status/$id",
                     mapOf("User-Agent" to BROWSER_UA, "Accept" to "application/json"),
@@ -398,8 +347,7 @@ object TwitterCdn {
                 ?.let { parseMirrorPost(it, id) }
     }
 
-    internal fun parsePost(body: String, id: String): PageMedia? {
-        val root = JsonWalk.parse(body)
+    internal fun parsePost(root: JsonObject, id: String): PageMedia? {
         val items =
             root["mediaDetails"].items.mapNotNull { m ->
                 val still = m["media_url_https"].text
@@ -444,31 +392,6 @@ object TwitterCdn {
                 variants = emptyList(),
                 items = items,
             )
-
-    private fun request(id: String, token: String): String? {
-        val url = "https://cdn.syndication.twimg.com/tweet-result?id=$id&token=$token&lang=en"
-        val req =
-            Request.Builder()
-                .url(url)
-                // The endpoint serves the embed widget and answers accordingly; without a
-                // browser UA it refuses.
-                .header("User-Agent", BROWSER_UA)
-                .header("Accept", "application/json")
-                .header("Referer", "https://platform.twitter.com/")
-                .build()
-        return runCatching {
-                client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        TrawlLog.i("$TAG: $id returned HTTP ${resp.code}")
-                        null
-                    } else resp.body?.string()
-                }
-            }
-            .getOrElse {
-                TrawlLog.i("$TAG: $id request failed - ${it.message}")
-                null
-            }
-    }
 
     /**
      * Real byte counts, by asking. The alternative -- bitrate x duration -- is an estimate, and an

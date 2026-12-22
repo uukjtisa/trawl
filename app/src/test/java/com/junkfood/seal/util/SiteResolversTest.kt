@@ -199,8 +199,8 @@ class SiteResolversTest {
     fun `x and tiktok posts with pictures`() {
         val x =
             TwitterCdn.parsePost(
-                """{"text":"Hi","user":{"screen_name":"me"},"mediaDetails":[{"type":"photo","media_url_https":"https://p/a.jpg"},
-                {"type":"video","media_url_https":"https://p/b.jpg","video_info":{"variants":[{"content_type":"application/x-mpegURL","url":"m"},{"content_type":"video/mp4","bitrate":1,"url":"lo"},{"content_type":"video/mp4","bitrate":2,"url":"hi"}]}}]}""",
+                XGuest.parse("""{"data":{"tweetResult":{"result":{"__typename":"Tweet","core":{"user_results":{"result":{"core":{"screen_name":"me"}}}},"legacy":{"full_text":"Hi","extended_entities":{"media":[{"type":"photo","media_url_https":"https://p/a.jpg"},
+                {"type":"video","media_url_https":"https://p/b.jpg","video_info":{"variants":[{"content_type":"application/x-mpegURL","url":"m"},{"content_type":"video/mp4","bitrate":1,"url":"lo"},{"content_type":"video/mp4","bitrate":2,"url":"hi"}]}}]}}}}}}""")!!,
                 "1",
             )!!
         assertEquals(listOf("https://p/a.jpg?name=orig", "hi"), x.items.map { it.url })
@@ -210,6 +210,22 @@ class SiteResolversTest {
         assertEquals("https://t/song.mp3", slides.music)
         assertNotNull(TikTokCdn.parseMirror("""{"code":0,"data":{"play":"https://t/v.mp4","size":5}}""", "1")!!.preferred)
         assertNull(TikTokCdn.parseMirror("""{"code":-1,"msg":"no"}""", "1"))
+    }
+
+    @Test
+    fun `a missing x post says why`() {
+        assertNull(XGuest.parse("""{"data":{"tweetResult":{}}}"""))
+        assertTrue("deleted" in PageHttp.lastFailure.get()!!)
+        assertNull(XGuest.parse("""{"data":{"tweetResult":{"result":{"__typename":"TweetUnavailable","reason":"NsfwLoggedOut"}}}}"""))
+        assertTrue("signed in" in PageHttp.lastFailure.get()!!)
+    }
+
+    @Test
+    fun `facebook titles lose the counters, odd file names are spotted`() {
+        assertEquals("How to share", facebookTitle("2.8M views \u00b7 1.3K reactions | How to share | Facebook", "1"))
+        assertEquals("Facebook 1", facebookTitle(null, "1"))
+        assertFalse(DownloadUtil.hasMediaExtension("https://c/d/abc.1034.IRZXSOY?mo=x"))
+        assertTrue(DownloadUtil.hasMediaExtension("https://c/v.mp4?x=1.2"))
     }
 
     @Test

@@ -159,7 +159,11 @@ internal object PageHttp {
                     Request.Builder().url(url).post(body.toRequestBody("application/json".toMediaType()))
                 headers.forEach { (k, v) -> b.header(k, v) }
                 client.newCall(b.build()).execute().use { r ->
-                    if (r.isSuccessful) r.body?.string() else null
+                    if (r.isSuccessful) r.body?.string()
+                    else {
+                        lastFailure.set("${r.request.url.host} answered ${r.code}")
+                        null
+                    }
                 }
             }
             .getOrNull()
@@ -328,6 +332,18 @@ object NewgroundsCdn {
 
 // ---------------------------------------------------------------------------- Facebook
 
+/** Facebook wraps the title: "2.8M views · 1.3K reactions | The title | Page | Facebook". */
+internal fun facebookTitle(raw: String?, id: String): String {
+    val parts =
+        raw.orEmpty()
+            .split(" | ")
+            .map { it.trim() }
+            .filterNot { it.isEmpty() || it == "Facebook" || COUNTS.containsMatchIn(it) }
+    return titleFrom(parts.firstOrNull(), "Facebook $id")
+}
+
+private val COUNTS = Regex("""^[\d.,]+[KMB]? (?:views|reactions|likes|comments)\b""", RegexOption.IGNORE_CASE)
+
 object FacebookCdn {
     private const val TAG = "FacebookCdn"
     private val ID =
@@ -388,9 +404,10 @@ object FacebookCdn {
                 .find(body)
                 ?.groupValues
                 ?.get(1)
-                ?.unescapeUrl() ?: "Facebook $id"
+                ?.unescapeHtml()
+                .let { facebookTitle(it, id) }
         TrawlLog.i("$TAG: $id resolved ${variants.size} rungs")
-        return PageMedia(id, title, "", null, headers, variants)
+        return PageMedia(id, title, "", metaContent(body, "og:image"), headers, variants)
     }
 }
 

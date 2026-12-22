@@ -66,6 +66,11 @@ const val TRAWL_DIRECT = "TrawlDirect"
 
 private const val TRACE_TRAWL = "Trawl"
 private const val TRACE_YT_DLP = "yt-dlp"
+private const val SITE_SAID = "Reason: "
+
+/** The one-line reason at the top of an error, for the card. Null when there is none. */
+fun shortReason(error: String): String? =
+    error.lineSequence().firstOrNull()?.takeIf { it.startsWith(SITE_SAID) }?.removePrefix(SITE_SAID)
 
 object DownloadUtil {
 
@@ -350,9 +355,12 @@ object DownloadUtil {
         // Resolved here rather than inside applySiteWorkarounds because the URL is baked into
         // YoutubeDLRequest at construction -- a workaround that adds OPTIONS cannot change which
         // page yt-dlp is pointed at.
+        PageHttp.lastFailure.remove()
         val tweet = resolveTweet(url)
         val tok = if (tweet == null) resolveTok(url) else null
         val page = if (tweet == null && tok == null) resolvePage(url) else null
+        val siteSaid =
+            PageHttp.lastFailure.get()?.takeIf { tweet == null && tok == null && page == null }
         // Probe the top rung: yt-dlp only has to confirm the file exists and is playable, and the
         // ladder the user chooses from comes from the resolver, not from this probe.
         // `page` belongs in this chain too. Leaving it out pointed yt-dlp at the original
@@ -412,6 +420,12 @@ object DownloadUtil {
             ResolveTrace.step(url, TRACE_YT_DLP, ResolveTrace.Outcome.TRYING)
             val info =
                 getVideoInfo(request, taskKey)
+                    .recoverCatching { e ->
+                        // The site's own answer goes first: "no video could be found" is all yt-dlp
+                        // says about a post that was deleted.
+                        if (siteSaid == null || e is YoutubeDL.CanceledException) throw e
+                        throw Exception("$SITE_SAID$siteSaid\n\n${e.message}", e)
+                    }
                     .onSuccess { ResolveTrace.step(url, TRACE_YT_DLP, ResolveTrace.Outcome.OK) }
                     .onFailure {
                         ResolveTrace.step(
@@ -1006,6 +1020,11 @@ object DownloadUtil {
         val post = DirectResolvers.of(url)?.post ?: return null
         return runCatching { post(url) }.getOrNull()?.takeIf { it.items.isNotEmpty() }
     }
+
+    /** Whether yt-dlp will take the file type from this address without objecting. */
+    internal fun hasMediaExtension(url: String): Boolean =
+        url.substringBefore('?').substringAfterLast('/').substringAfterLast('.', "").lowercase() in
+            setOf("", "mp4", "m4v", "mov", "webm", "mkv", "m3u8", "mpd", "mp3", "m4a", "ogg", "opus", "flac", "gif")
 
     /**
      * What a resolver can offer for [url], without asking yt-dlp.
@@ -1649,7 +1668,12 @@ object DownloadUtil {
                             OUTPUT_TEMPLATE_CLIPS
                         }
 
-                    addOption("-o", outputBuilder.append(output).toString())
+                    // A checked video whose address ends in something odd (Snapchat's ".IRZXSOY").
+                    // yt-dlp refuses to write such a name, so the name is ours: always .mp4.
+                    val oddName = pageVariant != null && !hasMediaExtension(pageVariant.url)
+                    if (oddName) addOption("--compat-options", "allow-unsafe-ext")
+                    val name = if (oddName) output.replace(EXTENSION, ".mp4") else output
+                    addOption("-o", outputBuilder.append(name).toString())
 
                     for (s in request.buildCommand()) Log.d(TAG, s)
                     if (tweet != null || tok != null) {
