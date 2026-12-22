@@ -36,6 +36,8 @@ import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.PostSaver
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.LAST_EXIT_CRASHED
+import com.junkfood.seal.util.PageHttp
+import com.junkfood.seal.util.shortReason
 import com.junkfood.seal.util.MAX_CONCURRENT_DOWNLOADS
 import com.junkfood.seal.util.NotificationUtil
 import com.junkfood.seal.util.PreferenceUtil
@@ -190,6 +192,9 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         private const val MAX_CONCURRENT_INFO_LOOKUPS = 2
 
         private const val WAITING_RECHECK_MS = 3_000L
+
+        /** Waits before a link is read again, for trouble that passes. */
+        private val LOOKUP_RETRY_MS = longArrayOf(3_000L, 10_000L)
     }
     private val snapshotFlow = snapshotFlow { taskStateMap.toMap() }
 
@@ -479,6 +484,12 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         }
     }
 
+    /** The site said why, and asking again will not change it: deleted, private, signed-in only. */
+    private fun isFinalAnswer(message: String?): Boolean {
+        val reason = shortReason(message.orEmpty()) ?: return false
+        return " answered " !in reason && !reason.startsWith(PageHttp.UNREACHED)
+    }
+
     private fun isNetworkError(throwable: Throwable): Boolean {
         return throwable.message?.let { msg ->
             NETWORK_ERROR_KEYWORDS.any { msg.contains(it, ignoreCase = true) }
@@ -577,8 +588,10 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                         playlistIndex = playlistIndex,
                         preferences = preferences,
                         taskKey = id,
+                        needsFormats = false,
                     )
                     .onSuccess {
+                        retryCountMap.remove(id)
                         info = it
                         downloadState = ReadyWithInfo
                         viewState = Task.ViewState.fromVideoInfo(it)
@@ -593,9 +606,9 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                             if (isWithinNetworkGracePeriod()) {
                                 waitingForNetwork[id] = FetchInfo
                                 delay(2_000L)
-                                if (!PreferenceUtil.isNetworkAvailableForDownload()) {
-                                    task.downloadState = Idle
-                                }
+                                // Waiting again either way. Left as "fetching" when the network
+                                // had come back in the meantime, it never moved again.
+                                if (task.downloadState is FetchingInfo) task.downloadState = Idle
                                 return@onFailure
                             }
                             when (val preState = downloadState) {
@@ -612,12 +625,26 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                             }
                             return@onFailure
                         }
-                        task.downloadState = Error(throwable = throwable, action = FetchInfo)
+                        // A lookup used to get one try where a download gets three, so a moment's
+                        // trouble while the app was away became a failed card that worked on the
+                        // first tap of Retry. A clear answer from the site is not tried again.
+                        val attempt = retryCountMap.getOrDefault(id, 0)
+                        if (attempt < LOOKUP_RETRY_MS.size && !isFinalAnswer(throwable.message)) {
+                            retryCountMap[id] = attempt + 1
+                            TrawlLog.i("Lookup failed, try ${attempt + 2}: ${throwable.message?.take(200)}")
+                            delay(LOOKUP_RETRY_MS[attempt])
+                            if (task.downloadState is FetchingInfo) task.downloadState = Idle
+                            return@onFailure
+                        }
+                        retryCountMap.remove(id)
+                        val report = "${throwable.message}\n\n${DownloadKeepAlive.describe()}"
+                        TrawlLog.e("Lookup failed for good: ${report.takeLast(600)}")
+                        task.downloadState = Error(throwable = Exception(report, throwable), action = FetchInfo)
                         NotificationUtil.notifyError(
                             title = viewState.title,
                             textId = R.string.fetch_info_error_msg,
                             notificationId = notificationId,
-                            report = throwable.message ?: "Unknown error",
+                            report = report,
                         )
                     }
             }

@@ -47,6 +47,7 @@ import com.junkfood.seal.util.FileUtil.createEmptyFile
 import com.junkfood.seal.util.FileUtil.getCookiesFile
 import com.junkfood.seal.util.FileUtil.getExternalDownloadDirectory
 import com.junkfood.seal.util.FileUtil.getExternalPrivateDownloadDirectory
+import com.junkfood.seal.ui.bubble.BubbleFeed
 import com.junkfood.seal.util.LAST_EXIT_CRASHED
 import com.junkfood.seal.util.NotificationUtil
 import com.junkfood.seal.util.PreferenceUtil
@@ -130,7 +131,9 @@ class App : Application(), SingletonImageLoader.Factory {
             androidContext(this@App)
             modules(
                 module {
-                    single<DownloaderV2> { DownloaderV2Impl(androidContext()) }
+                    single<DownloaderV2> {
+                        DownloaderV2Impl(androidContext()).also(BubbleFeed::follow)
+                    }
                     viewModel { DownloadDialogViewModel(downloader = get()) }
                     viewModel { HomePageViewModel() }
                     viewModel { CookiesViewModel() }

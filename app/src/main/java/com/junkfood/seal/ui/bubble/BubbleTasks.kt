@@ -132,14 +132,20 @@ object BubbleTasks {
      * Order is insertion order with the newest last, because the panel scrolls and the thing you
      * just started is the thing you are looking for.
      */
+    @Synchronized
     fun publish(list: List<BubbleTask>) {
         val merged = LinkedHashMap<String, BubbleTask>()
-        _tasks.value.forEach { merged[it.id] = it }
+        val live = list.mapTo(HashSet()) { it.id }
+        // A row still "running" for a task the queue no longer has was removed, not finished.
+        _tasks.value.forEach { if (it.settled || it.id in live) merged[it.id] = it }
         list.forEach { incoming ->
             // A cleared row that is being retried is work again, so it comes back.
             if (!incoming.settled) dismissed -= incoming.id
             if (incoming.id in dismissed) return@forEach
             val previous = merged[incoming.id]
+            // The queue keeps finished tasks until the home screen files them away. One whose row
+            // has already aged out must not come back as new.
+            if (incoming.finished && previous == null) return@forEach
             // Stamp the moment a row settles, once. Re-stamping on every publish would keep
             // pushing the age-out deadline forward and the row would never expire.
             val settledAt =
@@ -162,6 +168,7 @@ object BubbleTasks {
     }
 
     /** One row, swiped away by hand. The only removal that needs no justification. */
+    @Synchronized
     fun dismiss(id: String) {
         dismissed += id
         _tasks.value = _tasks.value.filterNot { it.id == id }
@@ -188,6 +195,7 @@ object BubbleTasks {
      *
      * Absence is therefore only believed when EVERY identifier the row has is unaccounted for.
      */
+    @Synchronized
     fun reconcile(knownUrls: Set<String>, nowMillis: Long = System.currentTimeMillis()) {
         val kept =
             _tasks.value.filter { row ->
@@ -216,6 +224,7 @@ object BubbleTasks {
      *
      * Errors are kept: a failure the user never saw is the one row that has to wait for them.
      */
+    @Synchronized
     fun ageOut(nowMillis: Long = System.currentTimeMillis()) {
         val kept =
             _tasks.value.filter { row ->
@@ -254,6 +263,7 @@ object BubbleTasks {
      * this filters on `settled` rather than `active`: `active` is running-or-queued only, so it
      * would drop a paused download, and with it the button that resumes it.
      */
+    @Synchronized
     fun forgetSettled() {
         val (settled, kept) = _tasks.value.partition { it.settled }
         if (settled.isEmpty()) return
@@ -262,6 +272,7 @@ object BubbleTasks {
     }
 
     /** The Clear button. Forgets the rows, and that any were dismissed. */
+    @Synchronized
     fun clear() {
         dismissed.clear()
         _tasks.value = emptyList()

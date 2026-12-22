@@ -189,10 +189,12 @@ object TikTokCdn {
 
     /** `tiktok.com/@user/video/<id>`, with or without the usual tracking query. */
     private val VIDEO_ID =
-        Regex("""tiktok\.com/(?:@[\w.\-]+/)?(?:video|photo|v)/(\d+)""", RegexOption.IGNORE_CASE)
+        // The name can be empty: a share link of some posts leads to "tiktok.com/@/video/...".
+        Regex("""tiktok\.com/(?:@[\w.\-]*/)?(?:video|photo|v)/(\d+)""", RegexOption.IGNORE_CASE)
 
     /** vm./vt. short links carry no id at all and have to be followed first. */
-    private val SHORT = Regex("""https?://(?:vm|vt)\.tiktok\.com/\w+""", RegexOption.IGNORE_CASE)
+    private val SHORT = 
+        Regex("""https?://(?:(?:vm|vt)\.tiktok\.com|(?:www\.)?tiktok\.com/t)/\w+""", RegexOption.IGNORE_CASE)
 
     private const val MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 12; NCO-LX1) AppleWebKit/537.36 " +
@@ -205,14 +207,22 @@ object TikTokCdn {
         VIDEO_ID.find(url)?.let { return it.groupValues[1] }
         // A short link has to be followed. HEAD is enough -- we only want the Location.
         val short = SHORT.find(url)?.value ?: return null
-        return runCatching {
-                val req = Request.Builder().url(short).head().header("User-Agent", MOBILE_UA).build()
-                client.newCall(req).execute().use { resp ->
+        shortIds[short]?.let { return it }
+        return (follow(short, head = true) ?: follow(short, head = false))?.also { shortIds[short] = it }
+    }
+
+    private val shortIds = ConcurrentHashMap<String, String>()
+
+    private fun follow(short: String, head: Boolean): String? =
+        runCatching {
+                val b = Request.Builder().url(short).header("User-Agent", MOBILE_UA)
+                if (head) b.head()
+                client.newCall(b.build()).execute().use { resp ->
                     VIDEO_ID.find(resp.request.url.toString())?.groupValues?.get(1)
                 }
             }
+            .onFailure { PageHttp.lastFailure.set("${PageHttp.UNREACHED} TikTok: ${it.javaClass.simpleName}") }
             .getOrNull()
-    }
 
     /**
      * Resolves a TikTok URL to a playable direct URL plus the headers that make it work, or null
@@ -239,11 +249,32 @@ object TikTokCdn {
     private fun fetchViaMirror(id: String): TikTokMedia? {
         val link = java.net.URLEncoder.encode("https://www.tiktok.com/@_/video/$id", "UTF-8")
         val ua = mapOf("User-Agent" to MOBILE_UA)
-        val body = PageHttp.text("https://www.tikwm.com/api/?hd=1&url=$link", ua)
+        val body = askMirror("https://www.tikwm.com/api/?hd=1&url=$link", ua)
         return body?.let { parseMirror(it, id) }.also {
             TrawlLog.i("$TAG: $id mirror " + if (it == null) "had nothing either" else "answered")
         }
     }
+
+    private var mirrorAskedAt = 0L
+
+    /**
+     * One question a second is all the mirror answers for free, and it refuses the rest with an
+     * ordinary 200. Several links shared together used to lose most of their second chances.
+     */
+    @Synchronized
+    private fun askMirror(address: String, headers: Map<String, String>): String? {
+        var body: String? = null
+        repeat(3) {
+            val wait = mirrorAskedAt + MIRROR_GAP_MS - System.currentTimeMillis()
+            if (wait > 0) Thread.sleep(wait)
+            body = PageHttp.text(address, headers)
+            mirrorAskedAt = System.currentTimeMillis()
+            if (body?.contains("Api Limit") != true) return body
+        }
+        return body
+    }
+
+    private const val MIRROR_GAP_MS = 1_200L
 
     internal fun parseMirror(body: String, id: String): TikTokMedia? {
         val root = JsonWalk.parse(body)
@@ -333,6 +364,7 @@ object TikTokCdn {
                 }
                 .getOrElse {
                     TrawlLog.i("$TAG: $id page fetch failed - ${it.message}")
+                    PageHttp.lastFailure.set("${PageHttp.UNREACHED} TikTok: ${it.javaClass.simpleName}")
                     null
                 } ?: return null
 
@@ -464,7 +496,8 @@ object TikTokCdn {
         headers.forEach { (k, v) -> if (v.isNotBlank()) builder.header(k, v) }
         return runCatching {
                 client.newCall(builder.build()).execute().use { resp ->
-                    resp.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                    if (!resp.isSuccessful) 0L
+                    else resp.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                         ?: resp.header("Content-Length")?.toLongOrNull()
                         ?: 0L
                 }

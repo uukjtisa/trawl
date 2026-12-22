@@ -401,7 +401,8 @@ object TwitterCdn {
         val req = Request.Builder().url(url).head().header("User-Agent", BROWSER_UA).build()
         return runCatching {
                 probeClient.newCall(req).execute().use { resp ->
-                    resp.header("Content-Length")?.toLongOrNull() ?: 0L
+                    if (!resp.isSuccessful) 0L
+                    else resp.header("Content-Length")?.toLongOrNull() ?: 0L
                 }
             }
             .getOrDefault(0L)

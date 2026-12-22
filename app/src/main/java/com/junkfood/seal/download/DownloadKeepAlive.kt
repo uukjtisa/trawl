@@ -10,6 +10,8 @@ import android.os.Looper
 import android.os.PowerManager
 import com.junkfood.seal.App
 import com.junkfood.seal.DownloadService
+import com.junkfood.seal.ui.bubble.BubbleService
+import com.junkfood.seal.util.PreferenceUtil
 
 /**
  * Keeps downloads alive while Trawl is out of sight: the download service in the foreground, the
@@ -86,8 +88,17 @@ object DownloadKeepAlive {
     }
 
     private fun promoteIfVisible() {
-        if (App.isVisible && !DownloadService.isForeground) App.startServiceFromForeground()
+        // The floating window on screen counts too: it is how downloads start with Trawl closed.
+        if ((App.isVisible || BubbleService.isRunning) && !DownloadService.isForeground) {
+            App.startServiceFromForeground()
+        }
     }
+
+    /** One line on what Android allowed at this moment, for the error report. */
+    fun describe(): String =
+        "Trawl on screen: ${App.isVisible}, floating window: ${BubbleService.isRunning}, " +
+            "foreground service: ${DownloadService.isForeground}, " +
+            "network: ${PreferenceUtil.isNetworkAvailable()}"
 
     private fun acquireLocks() {
         val context = App.context

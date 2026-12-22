@@ -351,6 +351,8 @@ object DownloadUtil {
         playlistIndex: Int? = null,
         taskKey: String? = null,
         preferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
+        /** False for the queue, which only needs to know what the link is. */
+        needsFormats: Boolean = true,
     ): Result<VideoInfo> {
         // Resolved here rather than inside applySiteWorkarounds because the URL is baked into
         // YoutubeDLRequest at construction -- a workaround that adds OPTIONS cannot change which
@@ -361,6 +363,11 @@ object DownloadUtil {
         val page = if (tweet == null && tok == null) resolvePage(url) else null
         val siteSaid =
             PageHttp.lastFailure.get()?.takeIf { tweet == null && tok == null && page == null }
+        // Our own route already asked the server for the file and got its size. Starting yt-dlp to
+        // look at the same file took 10 to 17 seconds on a phone, and was one more thing to fail.
+        if (!needsFormats && playlistIndex == null) {
+            directInfo(url, tweet, tok, page)?.let { return Result.success(it) }
+        }
         // Probe the top rung: yt-dlp only has to confirm the file exists and is playable, and the
         // ladder the user chooses from comes from the resolver, not from this probe.
         // `page` belongs in this chain too. Leaving it out pointed yt-dlp at the original
@@ -503,6 +510,43 @@ object DownloadUtil {
                     )
                 }
         }
+    }
+
+    /** What the queue shows for a file our own route has already checked. Null when it has not. */
+    private fun directInfo(url: String, tweet: TweetMedia?, tok: TikTokMedia?, page: PageMedia?): VideoInfo? {
+        fun info(id: String, file: String, size: Long, title: String, by: String, still: String?, seconds: Int, formats: List<Format>) =
+            if (size <= 0 || ".m3u8" in file) null
+            else
+                VideoInfo(
+                    id = id,
+                    title = title,
+                    uploader = by,
+                    thumbnail = still,
+                    originalUrl = url,
+                    webpageUrl = url,
+                    extractorKey = TRAWL_DIRECT,
+                    formats = formats,
+                    vcodec = "h264",
+                    acodec = "mp4a.40.2",
+                    ext = "mp4",
+                    fileSize = size.toDouble(),
+                    duration = seconds.takeIf { it > 0 }?.toDouble(),
+                )
+        tweet?.best?.let {
+            return info(
+                TwitterCdn.statusId(url) ?: return null,
+                it.url, it.sizeBytes, tweet.title, tweet.uploader, tweet.thumbnail, 0, tweet.toFormats(),
+            )
+        }
+        if (tok != null) {
+            if (tok.variants.isEmpty()) return null
+            return info(tok.id, tok.url, tok.sizeBytes, tok.title, tok.uploader, tok.thumbnail, tok.durationSeconds, tok.toFormats())
+        }
+        if (page != null) {
+            if (page.variants.isEmpty()) return null
+            return info(page.id, page.best.url, page.best.sizeBytes, page.title, page.uploader, page.thumbnail, page.durationSeconds, page.toFormats())
+        }
+        return null
     }
 
     /**

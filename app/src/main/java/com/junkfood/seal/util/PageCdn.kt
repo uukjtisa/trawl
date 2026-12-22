@@ -127,6 +127,9 @@ internal object PageHttp {
     /** Why the last request on this thread failed, for the trace. */
     val lastFailure = ThreadLocal<String?>()
 
+    /** How a reason starts when the request never got an answer. */
+    const val UNREACHED = "could not reach"
+
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(12, TimeUnit.SECONDS)
@@ -150,6 +153,7 @@ internal object PageHttp {
                     }
                 }
             }
+            .onFailure { lastFailure.set("$UNREACHED ${url.substringAfter("://").substringBefore('/')}: ${it.javaClass.simpleName}") }
             .getOrNull()
 
     /** POSTs a JSON body, for the sites whose public API is a query endpoint. */
@@ -166,6 +170,7 @@ internal object PageHttp {
                     }
                 }
             }
+            .onFailure { lastFailure.set("$UNREACHED ${url.substringAfter("://").substringBefore('/')}: ${it.javaClass.simpleName}") }
             .getOrNull()
 
     /** Where a share link lands, or null. The body is never read. */
@@ -202,7 +207,9 @@ internal object PageHttp {
                 val b = Request.Builder().url(url).header("Range", "bytes=0-0")
                 headers.forEach { (k, v) -> b.header(k, v) }
                 client.newCall(b.build()).execute().use { r ->
-                    r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
+                    // A refusal has a length too, of its error page.
+                    if (!r.isSuccessful) 0L
+                    else r.header("Content-Range")?.substringAfter('/')?.toLongOrNull()
                         ?: r.header("Content-Length")?.toLongOrNull() ?: 0L
                 }
             }

@@ -224,12 +224,10 @@ import androidx.compose.ui.res.painterResource
 import com.junkfood.seal.ui.common.LocalQuickGear
 import com.junkfood.seal.ui.common.LocalQuickHistory
 import com.junkfood.seal.ui.bubble.BubbleService
-import com.junkfood.seal.ui.bubble.BubbleTask
 import com.junkfood.seal.ui.bubble.BubbleTasks
 import com.junkfood.seal.ui.common.LocalFloatingBubble
 import com.junkfood.seal.ui.common.LocalShowRecentSection
 import com.junkfood.seal.ui.theme.GlintIcon
-import com.junkfood.seal.ui.bubble.BubbleTaskState
 import androidx.lifecycle.compose.LifecycleEventEffect
 import android.net.Uri
 import com.junkfood.seal.ui.page.home.TrawlToolCell
@@ -881,47 +879,8 @@ fun NewHomePage(
         // foreground service and survives the app going to the background, which is the point.
         val bubbleOn = LocalFloatingBubble.current
         LaunchedEffect(activeDownloads, bubbleOn) {
-            val live =
-                activeDownloads.map { (task, state) ->
-                    val ds = state.downloadState
-                    BubbleTask(
-                        id = task.id,
-                        // Carried so BubbleTasks.reconcile can ask whether this download still
-                        // exists. Rows are keyed by task id; history is keyed by URL.
-                        url = task.url,
-                        // The URL is the fallback, not "Unknown": before yt-dlp has resolved the
-                        // page there is no title yet, and the link is at least the thing the
-                        // user just pasted.
-                        title = state.viewState.title.ifBlank { task.url },
-                        progress =
-                            when (ds) {
-                                is Task.DownloadState.Running -> ds.progress
-                                is Task.DownloadState.Paused -> ds.progress ?: 0f
-                                is Task.DownloadState.Completed -> 1f
-                                else -> 0f
-                            },
-                        state =
-                            when (ds) {
-                                is Task.DownloadState.Running -> BubbleTaskState.RUNNING
-                                // Canceled offers the same verb as paused in this app's own
-                                // task card, so it reads as the same thing here.
-                                is Task.DownloadState.Paused,
-                                is Task.DownloadState.Canceled -> BubbleTaskState.PAUSED
-                                is Task.DownloadState.Error -> BubbleTaskState.ERROR
-                                is Task.DownloadState.Completed -> BubbleTaskState.DONE
-                                else -> BubbleTaskState.QUEUED
-                            },
-                        detail =
-                            (ds as? Task.DownloadState.Running)?.progressText?.let(
-                                ::bubbleDetail
-                            ) ?: "",
-                        // Only a completed task has somewhere to go. Null for everything else,
-                        // which is what the row uses to decide whether it is tappable.
-                        filePath = (ds as? Task.DownloadState.Completed)?.filePath,
-                    )
-                }
-            BubbleTasks.publish(live)
-            if (bubbleOn && live.isNotEmpty()) BubbleService.start(context)
+            // Only raises the window. What it lists comes from BubbleFeed, which outlives this screen.
+            if (bubbleOn && activeDownloads.isNotEmpty()) BubbleService.start(context)
             // NOTHING STOPS THE BUBBLE HERE ANY MORE.
             //
             // It used to tear itself down as soon as `live` emptied, exempting only a bubble the
@@ -1739,21 +1698,6 @@ fun RecentDownloadCard(
     }
 }
 
-
-/**
- * The one useful fragment of a yt-dlp progress line, for a 300dp panel row.
- *
- * A line reads "45.3% of 10.00MiB at 2.50MiB/s ETA 00:03". The percentage is already the row's
- * progress bar and its own label, so repeating it wastes the space; the speed is the part that
- * answers "is this moving?". Falls back to the total size when there is no speed yet, and to
- * nothing at all rather than to a half-parsed string.
- */
-private fun bubbleDetail(progressText: String): String {
-    if (progressText.isBlank()) return ""
-    Regex("""at\s+([\d.]+\s*\S+/s)""").find(progressText)?.let { return it.groupValues[1] }
-    Regex("""of\s+([\d.]+\s*\S+)""").find(progressText)?.let { return it.groupValues[1] }
-    return ""
-}
 
 @Composable
 fun ActiveDownloadCard(

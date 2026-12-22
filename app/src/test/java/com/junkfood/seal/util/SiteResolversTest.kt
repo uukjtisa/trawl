@@ -229,6 +229,14 @@ class SiteResolversTest {
     }
 
     @Test
+    fun `tiktok links without a name, and t links, are ours`() {
+        assertEquals("7635862600235928853", TikTokCdn.videoId("https://www.tiktok.com/@/video/7635862600235928853?_r=1"))
+        assertEquals("1234567", TikTokCdn.videoId("https://www.tiktok.com/@a.b-c/photo/1234567"))
+        assertTrue(TikTokCdn.isTikTok("https://www.tiktok.com/t/ZTR45GpSF/"))
+        assertFalse(TikTokCdn.isTikTok("https://www.tiktok.com/@someone"))
+    }
+
+    @Test
     fun `cookies go only to their own site, and not after they expire`() {
         val jar =
             sequenceOf(
