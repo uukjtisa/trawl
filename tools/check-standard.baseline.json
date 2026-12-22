@@ -1,0 +1,227 @@
+{
+ "bubble/BubbleOverlay.kt": {
+  "sizes": 10,
+  "icons": 8,
+  "corners": 13
+ },
+ "common/ThemedToastManager.kt": {
+  "corners": 2
+ },
+ "component/DialogItems.kt": {
+  "sizes": 1
+ },
+ "component/Dialogs.kt": {
+  "corners": 1
+ },
+ "component/DownloadQueueItem.kt": {
+  "icons": 3
+ },
+ "component/FormatItem.kt": {
+  "icons": 6
+ },
+ "component/PreferenceItems.kt": {
+  "sizes": 1
+ },
+ "component/PremiumComponents.kt": {
+  "corners": 5
+ },
+ "component/ReleaseNotesView.kt": {
+  "sizes": 6,
+  "corners": 4
+ },
+ "component/SettingItem.kt": {
+  "corners": 2
+ },
+ "component/TrawlBadges.kt": {
+  "sizes": 2
+ },
+ "component/TrawlSegmented.kt": {
+  "corners": 1,
+  "sizes": 1
+ },
+ "component/TrawlSwitcher.kt": {
+  "sizes": 1
+ },
+ "page/NavigationDrawer.kt": {
+  "sizes": 1,
+  "icons": 9
+ },
+ "page/UpdateDialog.kt": {
+  "dialogs": 1,
+  "corners": 1,
+  "sizes": 3
+ },
+ "page/WelcomeDialog.kt": {
+  "dialogs": 1
+ },
+ "page/command/TaskListPage.kt": {
+  "sizes": 1
+ },
+ "page/command/TaskLogPage.kt": {
+  "sizes": 1
+ },
+ "page/download/DownloadSettingsDialog.kt": {
+  "dialogs": 1
+ },
+ "page/download/NotificationPermissionDialog.kt": {
+  "dialogs": 1,
+  "words": 1
+ },
+ "page/download/PlaylistSelectionDialog.kt": {
+  "dialogs": 1
+ },
+ "page/downloadv2/ActionSheet.kt": {
+  "icons": 2
+ },
+ "page/downloadv2/DownloadPageV2.kt": {
+  "sizes": 1
+ },
+ "page/downloadv2/VideoCardV2.kt": {
+  "icons": 7
+ },
+ "page/downloadv2/configure/DirectFormatPage.kt": {
+  "corners": 5,
+  "sizes": 7
+ },
+ "page/downloadv2/configure/DownloadDialogV2.kt": {
+  "corners": 4,
+  "icons": 2
+ },
+ "page/downloadv2/configure/FormatPage.kt": {
+  "sizes": 1,
+  "corners": 1,
+  "dialogs": 1,
+  "icons": 1,
+  "words": 1
+ },
+ "page/downloadv2/configure/InputUrlDialog.kt": {
+  "sizes": 2
+ },
+ "page/downloadv2/configure/PlaylistSelectionPage.kt": {
+  "sizes": 1
+ },
+ "page/hidden/HiddenContentPage.kt": {
+  "corners": 2
+ },
+ "page/home/NewHomePage.kt": {
+  "dialogs": 7,
+  "corners": 13,
+  "sizes": 1,
+  "words": 2
+ },
+ "page/home/TrawlHomeComponents.kt": {
+  "sizes": 11,
+  "corners": 2
+ },
+ "page/intro/TrawlIntro.kt": {
+  "sizes": 2
+ },
+ "page/links/LinksHistoryPage.kt": {
+  "corners": 6,
+  "sizes": 3
+ },
+ "page/onboarding/OnboardingScreen.kt": {
+  "corners": 3,
+  "sizes": 1
+ },
+ "page/security/LockScreen.kt": {
+  "icons": 3
+ },
+ "page/security/SetPinDialog.kt": {
+  "dialogs": 1,
+  "icons": 3
+ },
+ "page/settings/SettingsPage.kt": {
+  "icons": 14
+ },
+ "page/settings/about/UpdatePage.kt": {
+  "sizes": 3
+ },
+ "page/settings/appearance/AppearancePreferences.kt": {
+  "corners": 1,
+  "sizes": 1
+ },
+ "page/settings/appearance/LanguagesPage.kt": {
+  "sizes": 1
+ },
+ "page/settings/command/CommandTemplateDialog.kt": {
+  "dialogs": 1
+ },
+ "page/settings/command/TemplateEditPage.kt": {
+  "sizes": 1
+ },
+ "page/settings/command/TemplateListPage.kt": {
+  "dialogs": 1
+ },
+ "page/settings/directory/DownloadDirectoryPreferences.kt": {
+  "icons": 1,
+  "dialogs": 2
+ },
+ "page/settings/format/DownloadFormatPreferences.kt": {
+  "dialogs": 2
+ },
+ "page/settings/format/SubtitlePreference.kt": {
+  "dialogs": 2
+ },
+ "page/settings/general/AdvancedSettingDialogs.kt": {
+  "dialogs": 1
+ },
+ "page/settings/network/CookieProfilesPage.kt": {
+  "dialogs": 4
+ },
+ "page/settings/network/NetworkSettingDialogs.kt": {
+  "dialogs": 2
+ },
+ "page/settings/security/SecuritySettingsPage.kt": {
+  "icons": 13,
+  "dialogs": 4,
+  "words": 1
+ },
+ "page/tools/BatchUrlImportPage.kt": {
+  "colours": 2,
+  "corners": 15,
+  "icons": 2,
+  "sizes": 1
+ },
+ "page/tools/CommentDetailPage.kt": {
+  "corners": 5,
+  "sizes": 1
+ },
+ "page/tools/CommentDownloadPage.kt": {
+  "corners": 18,
+  "icons": 5,
+  "sizes": 2
+ },
+ "page/tools/MoreToolsPage.kt": {
+  "corners": 7,
+  "sizes": 1
+ },
+ "page/tools/ThumbnailDownloadPage.kt": {
+  "corners": 25,
+  "icons": 3,
+  "sizes": 1
+ },
+ "page/tools/VideoInfoDetailPage.kt": {
+  "corners": 7
+ },
+ "page/tools/VideoInfoDownloadPage.kt": {
+  "corners": 16,
+  "icons": 4,
+  "sizes": 1
+ },
+ "page/videolist/VideoDetailDrawer.kt": {
+  "corners": 7
+ },
+ "svg/drawablevectors/Coder.kt": {
+  "colours": 18
+ },
+ "svg/drawablevectors/Download.kt": {
+  "colours": 9
+ },
+ "svg/drawablevectors/VideoFiles.kt": {
+  "colours": 4
+ },
+ "svg/drawablevectors/VideoSteaming.kt": {
+  "colours": 18
+ }
+}
