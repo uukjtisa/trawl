@@ -51,11 +51,14 @@ internal object PageWatchRules {
             RegexOption.IGNORE_CASE,
         )
 
-    /** Players yt-dlp knows by name: the address of their frame is all it needs. */
+    /**
+     * Players yt-dlp knows by name: the address of their frame is all it needs. Dailymotion's is not
+     * one here: yt-dlp needs a browser's handshake for it, which its Android build does not have.
+     */
     private val EMBED =
         Regex(
             """^https://(www\.)?(youtube(-nocookie)?\.com/embed/[\w-]{11}|player\.vimeo\.com/video/\d+|""" +
-                """(www|geo)\.dailymotion\.com/(embed|player).*video|streamable\.com/[eo]/\w+|""" +
+                """streamable\.com/[eo]/\w+|""" +
                 """players\.brightcove\.net/.*videoId=|cdn\.jwplayer\.com/players/|""" +
                 """(www\.)?facebook\.com/plugins/video|fast\.wistia\.(net|com)/embed/iframe)""",
             RegexOption.IGNORE_CASE,
@@ -65,9 +68,12 @@ internal object PageWatchRules {
 
     fun isEmbed(url: String) = EMBED.containsMatchIn(url)
 
+    /** Its player asks for scrambled pieces, so yt-dlp is the only way. Others are better read here. */
+    fun isYouTube(url: String) = isEmbed(url) && "youtube" in url.substringBefore("/embed/")
+
     fun kindOf(url: String, headers: Map<String, String>): Kind? =
         when {
-            !url.startsWith("http") || isAd(url) -> null
+            !url.startsWith("http") || isAd(url) || ".googlevideo.com/" in url -> null
             LIST.containsMatchIn(url) -> Kind.LIST
             PIECE.containsMatchIn(url) -> null
             FILE.containsMatchIn(url) -> Kind.FILE

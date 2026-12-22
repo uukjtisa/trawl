@@ -20,7 +20,7 @@ FILE = re.compile(r"\.(mp4|m4v|webm|mov|m4a|mp3|ogg|oga|opus|flac|wav)(\?|#|$)",
 # Answered with nothing, so that a player skips its ad and asks for the video itself.
 AD = re.compile(r"doubleclick\.net|googlesyndication|googleadservices|2mdn\.net|imasdk\.googleapis|gvt1\.com|adnxs|moatads|spotx|teads|taboola|outbrain|amazon-adsystem|criteo|rubiconproject|pubmatic|freewheel|fwmrm|springserve|adsafeprotected|/vast[/.?]|/vpaid", re.I)
 # Players yt-dlp knows by name. Their frame's address is all it needs.
-EMBED = re.compile(r"^https://(www\.)?(youtube(-nocookie)?\.com/embed/[\w-]{11}|player\.vimeo\.com/video/\d+|(www|geo)\.dailymotion\.com/(embed|player).*video|streamable\.com/[eo]/\w+|players\.brightcove\.net/.*videoId=|cdn\.jwplayer\.com/players/|www\.facebook\.com/plugins/video|fast\.wistia\.(net|com)/embed/iframe)", re.I)
+EMBED = re.compile(r"^https://(www\.)?(youtube(-nocookie)?\.com/embed/[\w-]{11}|player\.vimeo\.com/video/\d+|streamable\.com/[eo]/\w+|players\.brightcove\.net/.*videoId=|cdn\.jwplayer\.com/players/|www\.facebook\.com/plugins/video|fast\.wistia\.(net|com)/embed/iframe)", re.I)
 SECONDS = 28
 # --unseen: what a page on no screen gets on a phone. Nothing is drawn, nothing is ever "visible".
 UNSEEN = "--unseen" in sys.argv
@@ -108,7 +108,7 @@ async def look(browser, page_url):
                     if settled > 2: break
                 elif time.time() - t0 > 4 and taps < 6 and not playing:
                     for x, y in await page.evaluate("window.__trawl ? __trawl.spots() : []"):
-                        await page.touchscreen.tap(x, y); taps += 1
+                        await page.touchscreen.tap(x * 412, y * 892); taps += 1
                         await asyncio.sleep(0.8)
             except Exception:
                 pass  # the page moved on under us

@@ -239,7 +239,9 @@
 
   // ---- the app's side
 
-  const mid = (r) => [Math.round(Math.max(1, Math.min(innerWidth - 1, r.left + r.width / 2))), Math.round(Math.max(1, Math.min(innerHeight - 1, r.top + r.height / 2)))];
+  // As a share of the page's width and height.
+  const share = (at, whole) => Math.max(0.01, Math.min(0.99, at / whole)).toFixed(4) * 1;
+  const mid = (r) => [share(r.left + r.width / 2, innerWidth), share(r.top + r.height / 2, innerHeight)];
   const tapped = new WeakSet();
   window.__trawl = {
     playing,

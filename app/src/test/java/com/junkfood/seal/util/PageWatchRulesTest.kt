@@ -44,7 +44,11 @@ class PageWatchRulesTest {
     @Test
     fun `players yt-dlp knows go to yt-dlp`() {
         assertTrue(PageWatchRules.isEmbed("https://www.youtube.com/embed/MP-lOxh-F3g?autoplay=0"))
-        assertTrue(PageWatchRules.isEmbed("https://geo.dailymotion.com/player/x1.html?video=k5"))
+        assertTrue(PageWatchRules.isYouTube("https://www.youtube-nocookie.com/embed/MP-lOxh-F3g"))
+        assertTrue(PageWatchRules.isEmbed("https://player.vimeo.com/video/123"))
+        assertFalse(PageWatchRules.isYouTube("https://player.vimeo.com/video/123"))
+        assertFalse("read from its own player", PageWatchRules.isEmbed("https://geo.dailymotion.com/player/x1.html?video=k5"))
+        assertNull("YouTube's scrambled pieces", PageWatchRules.kindOf("https://rr1.googlevideo.com/videoplayback?x", mapOf("Range" to "bytes=0-")))
         assertFalse(PageWatchRules.isEmbed("https://www.youtube.com/iframe_api"))
     }
 

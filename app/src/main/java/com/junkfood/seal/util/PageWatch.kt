@@ -60,6 +60,7 @@ internal object PageWatch {
 
     /** Playing this long with a find in hand: the video itself has been asked for by now. */
     private const val SETTLED_MS = 2_500L
+    private const val TUBE_MS = 9_000L
     private const val KEEP_MS = 30 * 60 * 1000L
     private const val MISS_MS = 10 * 60 * 1000L
     private const val MOST_ASKED = 10
@@ -122,8 +123,7 @@ internal object PageWatch {
     // ---------------------------------------------------------------- what was found
 
     private fun choose(page: Page): PageMedia? {
-        // The video sits in a player yt-dlp knows: that is a better source than its pieces.
-        page.player?.frame?.takeIf(PageWatchRules::isEmbed)?.let { return media(page, embedded(it, page.url)) }
+        page.player?.frame?.takeIf(PageWatchRules::isYouTube)?.let { return media(page, embedded(it, page.url)) }
         val own = page.player?.src?.substringBefore('?')
         val found =
             page.hints
@@ -319,7 +319,11 @@ internal object PageWatch {
                     if (done.count == 0L) return
                     val now = SystemClock.elapsedRealtime()
                     val got = synchronized(hints) { hints.isNotEmpty() || embeds.isNotEmpty() }
-                    val settled = got && playingSince > 0 && now - playingSince > SETTLED_MS
+                    // YouTube's address is all there is to wait for, once no other player shows up.
+                    val tube =
+                        synchronized(hints) { embeds.any(PageWatchRules::isYouTube) } &&
+                            (player?.frame?.let(PageWatchRules::isYouTube) ?: (now - startedAt > TUBE_MS))
+                    val settled = tube || got && playingSince > 0 && now - playingSince > SETTLED_MS
                     if (settled || now - startedAt > LONGEST_MS) return finish(view)
                     if (
                         playingSince == 0L &&
@@ -352,11 +356,11 @@ internal object PageWatch {
         /** A real touch: many players only start for one. */
         private fun tap(answer: String?) {
             val view = web ?: return
-            val density = view.resources.displayMetrics.density
-            Regex("""\[(\d+),(\d+)]""").findAll(unquote(answer).orEmpty()).take(2).forEachIndexed { i, m ->
+            // Shares of the page's width and height, so that its own idea of a pixel does not matter.
+            Regex("""\[([\d.]+),([\d.]+)]""").findAll(unquote(answer).orEmpty()).take(2).forEachIndexed { i, m ->
                 taps++
-                val x = m.groupValues[1].toFloat() * density
-                val y = m.groupValues[2].toFloat() * density
+                val x = (m.groupValues[1].toFloatOrNull() ?: return@forEachIndexed) * view.width
+                val y = (m.groupValues[2].toFloatOrNull() ?: return@forEachIndexed) * view.height
                 main.postDelayed({ if (web != null) touch(view, x, y) }, i * 800L)
             }
         }
@@ -463,15 +467,16 @@ internal object PageWatch {
         }
 
         companion object {
-            // A phone's proportions, 411 by 891 dp, at a density that is cheap to draw.
-            private const val WIDTH = 540
-            private const val HEIGHT = 1170
-            private const val DPI = 210
-
             fun open(): Stage? =
                 runCatching {
                         val app = App.context
-                        val pixels = ImageReader.newInstance(WIDTH, HEIGHT, PixelFormat.RGBA_8888, 2)
+                        // The phone's own size and density. The engine reads the density of the
+                        // real screen now and then, and a page laid out for another one came out
+                        // half as wide.
+                        val metrics = app.resources.displayMetrics
+                        val width = minOf(metrics.widthPixels, metrics.heightPixels)
+                        val height = maxOf(metrics.widthPixels, metrics.heightPixels)
+                        val pixels = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
                         // Emptied as it fills, or drawing stops after the second frame.
                         pixels.setOnImageAvailableListener(
                             { runCatching { it.acquireLatestImage()?.close() } },
@@ -479,7 +484,7 @@ internal object PageWatch {
                         )
                         val display =
                             app.getSystemService(DisplayManager::class.java)
-                                .createVirtualDisplay("trawl-page", WIDTH, HEIGHT, DPI, pixels.surface, 0)
+                                .createVirtualDisplay("trawl-page", width, height, metrics.densityDpi, pixels.surface, 0)
                         val window = Presentation(app, display.display)
                         // It must never take the keyboard or the back button from what is in use.
                         window.window?.addFlags(
