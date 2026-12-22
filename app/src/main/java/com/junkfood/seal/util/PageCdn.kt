@@ -58,7 +58,13 @@ data class PageVariant(
 
 /** One picture or clip of a post that carries several: a carousel, a slideshow, an album. */
 @Serializable
-data class PostItem(val url: String, val isVideo: Boolean, val thumbnail: String? = null)
+data class PostItem(
+    val url: String,
+    val isVideo: Boolean,
+    val thumbnail: String? = null,
+    /** Its place in the post, from 1. 0 when nobody said. */
+    val number: Int = 0,
+)
 
 /** What a page resolver hands back. Deliberately the same shape for all three. */
 data class PageMedia(

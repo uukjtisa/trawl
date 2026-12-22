@@ -92,4 +92,17 @@ class PlaylistFileTest {
         )
         assertEquals("mix", PlaylistFile.parse("", "mix.m3u8").name)
     }
+
+    @Test
+    fun `saving from a post again never replaces a different picture`() {
+        val folder = java.io.File.createTempFile("post", "").also { it.delete(); it.mkdirs() }
+        try {
+            assertEquals("01.jpg", PostSaver.freeName(folder, "01", "jpg", 5).name)
+            java.io.File(folder, "01.jpg").writeText("12345")
+            assertEquals("the same one", "01.jpg", PostSaver.freeName(folder, "01", "jpg", 5).name)
+            assertEquals("another one", "01 (2).jpg", PostSaver.freeName(folder, "01", "jpg", 6).name)
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
 }

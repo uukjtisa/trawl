@@ -140,7 +140,10 @@ fun PostPickerSheet(
                                 uploader = post.uploader,
                                 thumbnail = post.thumbnail,
                                 headers = post.headers,
-                                items = post.items.filterIndexed { i, _ -> i in picked },
+                                items =
+                                    post.items
+                                        .mapIndexed { i, item -> item.copy(number = i + 1) }
+                                        .filterIndexed { i, _ -> i in picked },
                                 music = post.music?.takeIf { withSong },
                                 slideshow = slideshow && canSlideshow,
                             )

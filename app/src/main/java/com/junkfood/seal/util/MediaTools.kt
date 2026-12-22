@@ -53,9 +53,12 @@ object PostSaver {
 
         val jobs = post.items.size + (if (post.music != null) 1 else 0)
         val written = mutableListOf<File>()
+        val before = folder.list().orEmpty().toSet()
         try {
             post.items.forEachIndexed { i, item ->
-                val stem = if (single) name else "%02d".format(i + 1)
+                // Named by its place in the post, not among the picked: the third picture is 03
+                // whether or not the first two were taken, so a later pick cannot replace it.
+                val stem = if (single) name else "%02d".format(item.number.takeIf { it > 0 } ?: (i + 1))
                 written +=
                     fetch(item.url, post.headers, folder, stem, if (item.isVideo) "mp4" else "jpg", keepGoing) {
                         progress((i + it) / jobs, "${i + 1}/$jobs")
@@ -69,15 +72,22 @@ object PostSaver {
                 }
             if (post.slideshow) {
                 val movie = File(root, "$name.mp4")
+                // Made out of sight: half a video in the gallery looks like a broken one.
+                val making = File(folder, "movie.mp4")
                 val stills = written.filter { MediaKind.of(it.path) == MediaKind.PICTURE }
                 // One picture is a still for the song, so the song says how long it lasts.
                 val each =
                     if (stills.size == 1 && song != null)
                         secondsOf(song) ?: throw IOException("Could not read how long the song is")
                     else SLIDE_SECONDS
-                if (!CoverArt.slideshow(App.context, stills, song, each, movie)) {
-                    movie.delete()
+                if (!CoverArt.slideshow(App.context, stills, song, each, making)) {
                     throw IOException("ffmpeg could not make the slideshow video")
+                }
+                try {
+                    making.copyTo(movie, overwrite = true)
+                } catch (e: IOException) {
+                    movie.delete()
+                    throw e
                 }
                 folder.deleteRecursively()
                 written.clear()
@@ -85,7 +95,8 @@ object PostSaver {
             } else song?.let { written += it }
         } catch (e: Throwable) {
             // Half a post is worse than none: it looks finished in the gallery.
-            written.forEach { it.delete() }
+            // Only this time's: what was saved from the post earlier stays.
+            written.filter { it.name !in before }.forEach { it.delete() }
             if (post.slideshow) folder.deleteRecursively() else if (!single) folder.delete()
             throw e
         }
@@ -124,6 +135,14 @@ object PostSaver {
         }
     }
 
+    /** The same file again takes its old place. A different one never does. */
+    internal fun freeName(folder: File, stem: String, ext: String, size: Long): File {
+        var file = File(folder, "$stem.$ext")
+        var n = 2
+        while (file.exists() && file.length() != size) file = File(folder, "$stem (${n++}).$ext")
+        return file
+    }
+
     private fun fetch(
         url: String,
         headers: Map<String, String>,
@@ -141,7 +160,6 @@ object PostSaver {
             // A login or error page comes back as a page, and must not be saved as a picture.
             if (type == "text/html") throw IOException("${r.request.url.host} sent a page, not a file")
             val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(type) ?: fallbackExt
-            val out = File(folder, "$stem.$ext")
             val part = File(folder, "$stem.$ext.part")
             val total = body.contentLength()
             try {
@@ -159,11 +177,12 @@ object PostSaver {
                         }
                     }
                 }
+                val out = freeName(folder, stem, ext, part.length())
                 if (!part.renameTo(out)) throw IOException("Could not write $out")
+                return out
             } finally {
                 part.delete()
             }
-            return out
         }
     }
 }
