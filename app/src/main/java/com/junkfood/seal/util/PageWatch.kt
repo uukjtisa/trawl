@@ -83,6 +83,12 @@ internal object PageWatch {
         hits.remove(url)
     }
 
+    /** Somebody tapped Retry: look again, even where nothing was found a moment ago. */
+    fun lookAgain(url: String) {
+        forget(url)
+        misses.remove(url)
+    }
+
     /** Not for a video the site itself says is gone, private or protected: a page changes nothing. */
     fun worthIt(url: String, error: String?): Boolean =
         PAGE_WATCH.getBoolean() &&

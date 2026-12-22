@@ -959,7 +959,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     private fun Task.restartImpl() {
         val preState = downloadState
         if (preState !is DownloadState.Restartable) return
-        PageWatch.forget(url)
+        PageWatch.lookAgain(url)
         retryCountMap.remove(id)
         notBefore.remove(id)
         downloadState = startStateFor(preState.action)
