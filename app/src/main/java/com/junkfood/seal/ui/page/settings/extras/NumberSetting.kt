@@ -57,7 +57,7 @@ internal fun NumberSetting(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(end = 16.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,

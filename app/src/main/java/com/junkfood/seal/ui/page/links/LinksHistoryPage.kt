@@ -10,6 +10,9 @@ package com.junkfood.seal.ui.page.links
 // what you send someone, and what still means something after the file is deleted to save space.
 // So this screen keeps the link and reports the file's status against it.
 
+import androidx.compose.runtime.snapshotFlow
+import com.junkfood.seal.download.Task
+import kotlinx.coroutines.flow.combine
 import androidx.compose.material3.CircularProgressIndicator
 import com.junkfood.seal.download.DownloaderV2
 import org.koin.compose.koinInject
@@ -163,10 +166,19 @@ fun LinksHistoryPage(onNavigateBack: () -> Unit, onRedownload: (String) -> Unit)
     // when a re-download finishes. It goes only when the person leaves the screen.
     val listState = rememberLazyListState()
 
+    val downloader: DownloaderV2 = koinInject()
     val entries by
         produceState(initialValue = emptyList<LinkEntry>()) {
-            // Followed, not read once: a finished re-download turns its row to Saved in place.
-            DatabaseUtil.getVisibleDownloadHistoryFlow().collect { history ->
+            // Followed, not read once: a finished re-download turns its row to Saved in place. The
+            // history alone is not enough: a file that lands where it was before leaves its row
+            // unchanged, so every download that lands is a reason to look at the files again.
+            val landed = snapshotFlow {
+                downloader.getTaskStateMap().values.mapNotNullTo(HashSet()) {
+                    (it.downloadState as? Task.DownloadState.Completed)?.filePath
+                }
+            }
+            combine(DatabaseUtil.getVisibleDownloadHistoryFlow(), landed) { history, _ -> history }
+                .collect { history ->
               value =
                 withContext(Dispatchers.IO) {
                     history.map { info ->
@@ -305,7 +317,7 @@ fun LinksHistoryPage(onNavigateBack: () -> Unit, onRedownload: (String) -> Unit)
                     grouped.forEach { (day, rows) ->
                         if (day.isNotEmpty()) item(key = "h-$day") { DayHeader(day) }
                         items(rows, key = { it.info.id }) { entry ->
-                            LinkRow(entry) { onRedownload(entry.info.videoUrl) }
+                            LinkRow(entry, downloader) { onRedownload(entry.info.videoUrl) }
                         }
                     }
                 }
@@ -409,7 +421,7 @@ private fun DayHeader(day: String) {
 @Composable
 private fun LinkRow(
     entry: LinkEntry,
-    downloader: DownloaderV2 = koinInject(),
+    downloader: DownloaderV2,
     onRedownload: () -> Unit,
 ) {
     val live by rememberLiveDownload(entry.info.videoUrl, downloader)

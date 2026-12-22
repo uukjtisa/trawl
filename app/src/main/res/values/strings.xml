@@ -629,7 +629,7 @@
     <string name="concurrent_downloads_desc">Maximum: %d downloads at once</string>
     <string name="unlimited_concurrent">Unlimited simultaneous downloads</string>
     <string name="auto_retries">Automatic retries</string>
-    <string name="auto_retries_desc">A failed download is tried again up to %d times, unless the site says it is gone</string>
+    <string name="auto_retries_desc">Tries a failed download again, up to %d times</string>
     <string name="auto_retries_off">A failed download waits for you to tap Retry</string>
     <string name="retrying_count">Retrying, try %d</string>
     <string name="aria2c_connections">Connections per download</string>

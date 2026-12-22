@@ -1932,7 +1932,7 @@ fun ActiveDownloadCard(
                         )
                         
                         // Show Queue badge for Idle or ReadyWithInfo tasks
-                        if (downloadState is Task.DownloadState.Idle || downloadState is Task.DownloadState.ReadyWithInfo) {
+                        if (tryNumber == 0 && (downloadState is Task.DownloadState.Idle || downloadState is Task.DownloadState.ReadyWithInfo)) {
                             androidx.compose.material3.Surface(
                                 shape = RoundedCornerShape(4.dp),
                                 color = if (isGradientDark && isDarkTheme) {
