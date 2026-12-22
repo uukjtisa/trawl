@@ -43,10 +43,18 @@ internal object RemoteFrame {
             reader.setDataSource(url, headers)
             val length =
                 reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            // Not the very first frame, which is black as often as not.
-            val at = (length / 10).coerceAtMost(3_000L) * 1_000L
-            val frame =
-                reader.getFrameAtTime(at, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return false
+            // Not the very first frame, which is black as often as not. Asking for "3 seconds in"
+            // can still land on it, because only some frames can be read on their own; a dark
+            // answer means looking further in.
+            var frame: Bitmap? = null
+            for (at in longArrayOf((length / 10).coerceAtMost(3_000L), length / 4, length / 2)) {
+                val next =
+                    reader.getFrameAtTime(at * 1_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: continue
+                frame = next
+                if (!isDark(next)) break
+            }
+            if (frame == null) return false
             val height = (frame.height * WIDTH.toLong() / frame.width).toInt().coerceAtLeast(1)
             val small = if (frame.width > WIDTH) Bitmap.createScaledBitmap(frame, WIDTH, height, true) else frame
             // Written beside and renamed, so a cut-off write is never taken for a picture.
@@ -59,6 +67,16 @@ internal object RemoteFrame {
         } finally {
             runCatching { reader.release() }
         }
+    }
+
+    /** Whether a picture is black or nearly so, from a grid of 64 points. */
+    private fun isDark(b: Bitmap): Boolean {
+        var bright = 0
+        for (y in 0 until 8) for (x in 0 until 8) {
+            val c = b.getPixel(b.width * (2 * x + 1) / 16, b.height * (2 * y + 1) / 16)
+            if (maxOf(c shr 16 and 0xFF, c shr 8 and 0xFF, c and 0xFF) > 40) bright++
+        }
+        return bright < 6
     }
 
     private fun trim(dir: File) {

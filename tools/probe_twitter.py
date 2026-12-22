@@ -12,9 +12,9 @@ Standard library only, so it runs anywhere with Python 3.8+.
 See tools/README.md for the line-by-line mapping to the Kotlin.
 """
 import json
-import math
 import re
 import sys
+import urllib.parse
 import urllib.request
 
 # Usernames and captions are routinely non-ASCII, and a Windows console defaults to a codepage
@@ -29,42 +29,39 @@ BROWSER_UA = (
     "(KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 )
 
-DIGITS = "0123456789abcdefghijklmnopqrstuvwxyz"
+# The public bearer x.com's own web page ships. It identifies the site, not a person.
+BEARER = (
+    "AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA"
+)
+QUERY = "https://x.com/i/api/graphql/2ICDjqPd81tulZcYrtpTuQ/TweetResultByRestId"
+ON = """
+creator_subscriptions_tweet_preview_api_enabled
+tweetypie_unmention_optimization_enabled
+responsive_web_edit_tweet_api_enabled
+graphql_is_translatable_rweb_tweet_is_translatable_enabled
+view_counts_everywhere_api_enabled
+longform_notetweets_consumption_enabled
+freedom_of_speech_not_reach_fetch_enabled
+standardized_nudges_misinfo
+tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled
+longform_notetweets_rich_text_read_enabled
+longform_notetweets_inline_media_enabled
+responsive_web_graphql_exclude_directive_enabled
+responsive_web_graphql_timeline_navigation_enabled
+""".split()
+OFF = """
+responsive_web_twitter_article_tweet_consumption_enabled
+tweet_awards_web_tipping_enabled
+verified_phone_label_enabled
+responsive_web_media_download_video_enabled
+responsive_web_graphql_skip_user_profile_image_extensions_enabled
+responsive_web_enhance_cards_enabled
+""".split()
 
 STATUS = re.compile(
     r"https?://(?:[\w.-]+\.)?(?:twitter|x)\.com/\S*?status(?:es)?/(\d+)", re.I
 )
 SIZE_IN_PATH = re.compile(r"/(\d+)x(\d+)/")
-
-
-def base36(value):
-    """Kotlin: TwitterCdn.base36 -- must agree digit for digit."""
-    v = abs(value)
-    whole, frac = int(math.floor(v)), v - int(math.floor(v))
-    out = ""
-    if whole == 0:
-        out = "0"
-    else:
-        tmp = ""
-        while whole > 0:
-            tmp += DIGITS[whole % 36]
-            whole //= 36
-        out = tmp[::-1]
-    out += "."
-    i = 0
-    while frac > 0 and i < 20:
-        frac *= 36
-        d = int(math.floor(frac))
-        out += DIGITS[d]
-        frac -= d
-        i += 1
-    return out
-
-
-def token(status_id):
-    """Kotlin: TwitterCdn.token. Derived, never hard-coded -- a fixed token is refused."""
-    n = (float(status_id) / 1e15) * math.pi
-    return re.sub(r"(0+|\.)", "", base36(n)) or "a"
 
 
 def status_id(url_or_id):
@@ -74,11 +71,10 @@ def status_id(url_or_id):
     return m.group(1) if m else None
 
 
-def get(url, accept="application/json", referer=None):
-    headers = {"User-Agent": BROWSER_UA, "Accept": accept}
-    if referer:
-        headers["Referer"] = referer
-    req = urllib.request.Request(url, headers=headers)
+def get(url, headers=None, data=None):
+    req = urllib.request.Request(
+        url, data=data, headers={"User-Agent": BROWSER_UA, "Accept": "application/json", **(headers or {})}
+    )
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             return r.status, r.read().decode("utf-8", "replace")
@@ -86,49 +82,45 @@ def get(url, accept="application/json", referer=None):
         return getattr(exc, "code", "ERR"), str(exc)
 
 
-def variants_from_syndication(root):
-    """Kotlin: TwitterCdn.collectVariants. mp4 only -- HLS needs a player, not a downloader."""
+def tier1(sid):
+    """Kotlin: XGuest. What x.com does for a visitor who is not signed in."""
+    auth = {"Authorization": "Bearer " + BEARER}
+    code, body = get("https://api.x.com/1.1/guest/activate.json", auth, data=b"")
+    print("  tier 1  guest token      HTTP %s" % code)
+    if code != 200:
+        return None
+    auth["x-guest-token"] = json.loads(body)["guest_token"]
+    variables = {"tweetId": sid, "withCommunity": False, "includePromotedContent": False, "withVoice": False}
+    features = {**{k: True for k in ON}, **{k: False for k in OFF}}
+    code, body = get(
+        QUERY + "?" + urllib.parse.urlencode(
+            {"variables": json.dumps(variables), "features": json.dumps(features)}),
+        auth,
+    )
+    print("          post             HTTP %s" % code)
+    if code != 200:
+        return None
+    result = ((json.loads(body).get("data") or {}).get("tweetResult") or {}).get("result")
+    if not result:
+        print("          deleted, or not public")
+        return None
+    if result.get("__typename") == "TweetUnavailable":
+        print("          unavailable signed out: %s" % result.get("reason"))
+        return None
+    post = result.get("tweet") or result
+    legacy = post.get("legacy") or {}
     out = []
-    for media in root.get("mediaDetails") or []:
-        for v in ((media.get("video_info") or {}).get("variants") or []):
+    for media in (legacy.get("extended_entities") or {}).get("media") or []:
+        # mp4 only -- HLS needs a player, not a downloader.
+        for v in (media.get("video_info") or {}).get("variants") or []:
             if v.get("content_type") == "video/mp4" and v.get("url"):
                 out.append((v["url"], v.get("bitrate") or 0))
     if not out:
-        for v in ((root.get("video") or {}).get("variants") or []):
-            if v.get("type") == "video/mp4" and v.get("src"):
-                m = SIZE_IN_PATH.search(v["src"])
-                px = int(m.group(1)) * int(m.group(2)) if m else 0
-                out.append((v["src"], px))
-    return out
-
-
-def tier1(sid):
-    """Direct to X. Involves nobody else, so it goes first."""
-    url = "https://cdn.syndication.twimg.com/tweet-result?id=%s&token=%s&lang=en" % (
-        sid, token(sid))
-    code, body = get(url, referer="https://platform.twitter.com/")
-    print("  tier 1  syndication      HTTP %s" % code)
-    if code != 200:
+        print("          no video in this post")
         return None
-    try:
-        root = json.loads(body)
-    except ValueError:
-        print("          not JSON")
-        return None
-
-    kind = root.get("__typename")
-    if kind and kind != "Tweet":
-        # Age-restricted / sensitive / removed. X gates these server-side for signed-out
-        # clients; there is nothing in the response to parse.
-        print("          %s -- restricted, falling through to the mirror" % kind)
-        return None
-
-    variants = variants_from_syndication(root)
-    if not variants:
-        print("          no video (mediaDetails=%d)" % len(root.get("mediaDetails") or []))
-        return None
-    user = root.get("user") or {}
-    return {"who": user.get("screen_name"), "variants": variants, "via": "syndication"}
+    user = ((post.get("core") or {}).get("user_results") or {}).get("result") or {}
+    who = (user.get("legacy") or {}).get("screen_name") or (user.get("core") or {}).get("screen_name")
+    return {"who": who, "variants": out, "via": "the guest API"}
 
 
 def tier2(sid):
@@ -173,7 +165,7 @@ def main():
         print("not an x.com/twitter.com status link")
         return 1
 
-    print("status %s  token %s" % (sid, token(sid)))
+    print("status %s" % sid)
     result = tier1(sid) or tier2(sid)
     if not result:
         print("\nUNRESOLVED -- the app would hand this to yt-dlp.")

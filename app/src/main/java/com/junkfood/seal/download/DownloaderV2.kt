@@ -14,6 +14,7 @@ import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateMap
 import com.junkfood.seal.App
 import com.junkfood.seal.R
@@ -44,6 +45,7 @@ import com.junkfood.seal.util.PreferenceUtil.updateBoolean
 import com.junkfood.seal.util.VideoInfo
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlin.collections.set
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -158,6 +160,9 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     // the second start used to throw and take the app down.
     private val workLock = Any()
 
+    /** Done once the tasks saved by the last run are in the map. */
+    private val restored = CompletableDeferred<Unit>()
+
     companion object {
         private const val MAX_AUTO_RETRIES = 3
         private const val RETRY_DELAY_MS = 5_000L
@@ -183,6 +188,8 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         // Each link lookup is its own Python process on top of the downloads' own; ten shared
         // links used to mean ten at once, which is what the memory killer took the app for.
         private const val MAX_CONCURRENT_INFO_LOOKUPS = 2
+
+        private const val WAITING_RECHECK_MS = 3_000L
     }
     private val snapshotFlow = snapshotFlow { taskStateMap.toMap() }
 
@@ -222,6 +229,10 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         App.connectivityManager.registerDefaultNetworkCallback(networkCallback)
 
         scope.launch(Dispatchers.Default) {
+            // Not before the saved tasks are back. Changes made this early, before the first
+            // screen exists, were not announced to a watcher already running: the restored
+            // download was on screen, said "Queue", and nothing here knew it was there.
+            restored.await()
             // Only trigger doYourWork() when a state TYPE changes (not on every progress tick).
             // Progress updates change Running.progress/progressText every ~200ms — filtering those
             // out prevents hundreds of redundant doYourWork() calls per second.
@@ -237,9 +248,26 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                 }
         }
 
+        // A second look that does not depend on the watcher above hearing about anything: a task
+        // that is waiting while there is room gets started, whatever was missed.
+        scope.launch(Dispatchers.Default) {
+            restored.await()
+            while (true) {
+                delay(WAITING_RECHECK_MS)
+                val states = taskStateMap.toMap().values
+                if (states.any { it.downloadState == Idle || it.downloadState == ReadyWithInfo }) {
+                    doYourWork()
+                }
+            }
+        }
+
         scope.launch(Dispatchers.IO) {
             // don't write before we read
-            enqueueFromBackup()
+            try {
+                enqueueFromBackup()
+            } finally {
+                restored.complete(Unit)
+            }
 
             // Only write backup when a structurally important state changes.
             // Strip volatile Running.progress/progressText before comparing so that the constant
@@ -334,12 +362,12 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     }
 
     override fun enqueue(task: Task) {
-        taskStateMap +=
-            task to Task.State(Idle, null, Task.ViewState(url = task.url, title = task.url))
+        enqueue(task, Task.State(Idle, null, Task.ViewState(url = task.url, title = task.url)))
     }
 
     override fun enqueue(task: Task, state: Task.State) {
         taskStateMap += task to state
+        announce()
     }
 
     /**
@@ -348,7 +376,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
      * @return true if the task was removed
      */
     override fun remove(task: Task): Boolean =
-        synchronized(taskStateMap) { taskStateMap.remove(task) != null }
+        synchronized(taskStateMap) { taskStateMap.remove(task) != null }.also { announce() }
 
     override fun cancel(task: Task): Boolean = task.cancelImpl()
 
@@ -382,7 +410,14 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
             synchronized(taskStateMap) {
                 if (taskStateMap.containsKey(this)) taskStateMap[this] = value
             }
+            announce()
         }
+
+    /**
+     * Tells the watchers about a change now. Compose does this on its own only while a screen is
+     * up, and the queue also runs without one.
+     */
+    private fun announce() = Snapshot.sendApplyNotifications()
 
     private var Task.downloadState: DownloadState
         get() = state.downloadState

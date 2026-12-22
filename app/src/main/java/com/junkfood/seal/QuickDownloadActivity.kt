@@ -3,6 +3,9 @@ package com.junkfood.seal
 // Modified by the Trawl project on 2026-12-22 (GPL-3.0 section 5(a)).
 // Changes: holds the download service through DownloadKeepAlive while the sheet is open.
 
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.flow.combine
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
@@ -68,10 +71,49 @@ class QuickDownloadActivity : ComponentActivity() {
         }
     }
 
+    private companion object {
+        const val LEFT_OPEN_MS = 2 * 60 * 1000L
+    }
+
     /** One per sheet: closing the first of two shares must not let go for the second. */
     private val keepAliveOwner = "${DownloadKeepAlive.QUICK_SHEET}:${System.identityHashCode(this)}"
 
+    private val main = Handler(Looper.getMainLooper())
+    private val letGo = Runnable { DownloadKeepAlive.release(keepAliveOwner) }
+    private var dialog: DownloadDialogViewModel? = null
+    private var left = false
+
+    /**
+     * The sheet closes itself with an animation, and animations stop when the person leaves. A
+     * sheet that was already done then stayed behind and kept the phone awake for nothing.
+     */
+    private fun finishIfDone() {
+        val d = dialog ?: return
+        if (
+            left &&
+                d.sheetValueFlow.value == DownloadDialogViewModel.SheetValue.Hidden &&
+                d.selectionStateFlow.value == SelectionState.Idle
+        )
+            finish()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        left = false
+        main.removeCallbacks(letGo)
+        if (dialog != null) DownloadKeepAlive.hold(keepAliveOwner)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        left = true
+        // Still reading the link: that gets a little time, not the whole night.
+        main.postDelayed(letGo, LEFT_OPEN_MS)
+        finishIfDone()
+    }
+
     override fun onDestroy() {
+        main.removeCallbacks(letGo)
         DownloadKeepAlive.release(keepAliveOwner)
         super.onDestroy()
     }
@@ -102,6 +144,11 @@ class QuickDownloadActivity : ComponentActivity() {
 
         val viewModel: DownloadDialogViewModel = getViewModel()
         viewModel.postAction(Action.ShowSheet(listOf(sharedUrlCached)))
+        dialog = viewModel
+        lifecycleScope.launch {
+            combine(viewModel.sheetValueFlow, viewModel.selectionStateFlow) { _, _ -> }
+                .collect { finishIfDone() }
+        }
 
         setContent {
             SettingsProvider(calculateWindowSizeClass(this).widthSizeClass) {

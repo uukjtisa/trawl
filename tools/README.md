@@ -31,12 +31,9 @@ read next to the Kotlin.
 
 | Python | Kotlin | Must agree exactly? |
 |---|---|---|
-| `base36()` | `TwitterCdn.base36()` | **Yes** — digit for digit. A wrong token is rejected by the endpoint. |
-| `token()` | `TwitterCdn.token()` | **Yes** — `((id / 1e15) * π)` in base 36, zeros and the point stripped. |
 | `STATUS` | `TwitterCdn.STATUS` | Behaviourally. Both accept `/i/web/status/`, `/i/status/` and `@user/status/`. |
 | `SIZE_IN_PATH` | `TwitterCdn.SIZE_IN_PATH` | Yes — the `WIDTHxHEIGHT` path segment is the only size source. |
-| `tier1()` | `TwitterCdn.fetchViaSyndication()` | Same endpoint, same headers, same tombstone check. |
-| `variants_from_syndication()` | `TwitterCdn.collectVariants()` | Yes — MP4 only; both read `mediaDetails[]` then fall back to `video.variants[]`. |
+| `tier1()` | `XGuest.tweet()` | Same guest token, query and flags. |
 | `tier2()` | `TwitterCdn.fetchViaMirror()` | Same endpoint and JSON path. |
 | — | `TwitterCdn.contentLength()` | Not probed. The probe prints bitrates; only the app needs byte counts for its picker. |
 | — | `TwitterCdn.buildTitle()` | Not probed. Filename shaping is app-side. |
@@ -78,5 +75,5 @@ download; it is a 403.
 | TikTok page ≈1.4 KB, no rehydration data | The mobile UA stopped working, or the endpoint moved. |
 | TikTok `no itemStruct` | Private, removed or region-locked. Not a bug. |
 | X `TweetTombstone` on tier 1 | Age-restricted or sensitive. Expected — tier 2 should pick it up. |
-| X tier 1 non-200 | Rate limited, or the token derivation broke. Compare `token()` against `base36()`. |
+| X tier 1 non-200 | Rate limited, or X changed the query id or its flags. Compare with what x.com itself sends. |
 | Probe succeeds, app fails | The bug is in the app, not the endpoint. Start with `adb logcat -b all \| grep Trawl`. |

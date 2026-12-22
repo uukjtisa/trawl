@@ -6,7 +6,8 @@ rem   build.bat apk       assemble the debug APKs
 rem   build.bat install   install the debug APK that is already built
 rem   build.bat go        test + apk + install   (the usual one)
 rem   build.bat fast      apk + install
-rem It only ever touches the debug app. Exit code is non-zero when a step fails.
+rem   build.bat release   the five signed release APKs, shrunk; needs keystore.properties
+rem It only ever installs the debug app. Exit code is non-zero when a step fails.
 cd /d "%~dp0"
 set "ADB=D:\Android-SDK\platform-tools\adb.exe"
 if not exist "%ADB%" set "ADB=adb"
@@ -22,7 +23,8 @@ if "%~1"=="apk" goto :apk
 if "%~1"=="install" goto :install
 if "%~1"=="fast" goto :fast
 if "%~1"=="go" goto :go
-echo usage: build.bat test ^| apk ^| install ^| go ^| fast
+if "%~1"=="release" goto :release
+echo usage: build.bat test ^| apk ^| install ^| go ^| fast ^| release
 exit /b 2
 
 :go
@@ -49,6 +51,15 @@ exit /b 0
 rem The old APK goes first, so a failed build cannot leave it to be installed.
 del /q "app\build\outputs\apk\generic\debug\*.apk" 2>nul
 %GR% :app:assembleGenericDebug || exit /b 1
+exit /b 0
+
+:release
+if not exist keystore.properties (echo No keystore.properties: the APKs would be unsigned. & exit /b 1)
+del /q "app\build\outputs\apk\generic\release\*.apk" 2>nul
+rem All five phone types, and a bigger heap: shrinking needs it.
+set RGR=%GR:-PnoSplits=%
+set RGR=%RGR:-Xmx1800m=-Xmx2800m%
+%RGR% :app:assembleGenericRelease || exit /b 1
 exit /b 0
 
 :install

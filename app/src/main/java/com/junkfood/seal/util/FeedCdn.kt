@@ -245,7 +245,10 @@ object SnapchatCdn {
     internal fun parse(html: String, id: String, sizeOf: (String) -> Long): PageMedia? {
         val file = metaContent(html, "og:video") ?: metaContent(html, "og:video:secure_url") ?: return null
         val name = metaContent(html, "og:title")?.removeSuffix(" on Snapchat").orEmpty()
-        val still = metaContent(html, "og:image")
+        // og:image is the preview card, which Snapchat refuses to anybody but a preview reader.
+        val still =
+            Regex(""""thumbnailUrl"\s*:\s*"([^"]+)"""").find(html)?.groupValues?.get(1)?.unescapeUrl()
+                ?: metaContent(html, "og:image")
         return PageMedia(
             // The id is long enough to break a file name; its start is already unique.
             id = id.take(24),

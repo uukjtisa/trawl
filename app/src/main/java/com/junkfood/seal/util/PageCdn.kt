@@ -344,7 +344,10 @@ object NewgroundsCdn {
             Regex(""""author"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1)?.unescapeUrl()
                 .orEmpty()
         TrawlLog.i("$TAG: $id resolved ${variants.size} rungs, best ${variants.maxOf { it.height }}p")
-        return PageMedia(id, title, author, null, mediaHeaders, variants.sortedBy { it.height })
+        // The answer carries no picture, so one is taken from the smallest size.
+        val ladder = variants.sortedBy { it.height }
+        val still = RemoteFrame.of(ladder.first().url, mediaHeaders)
+        return PageMedia(id, title, author, still, mediaHeaders, ladder)
     }
 }
 
