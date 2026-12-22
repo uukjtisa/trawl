@@ -257,7 +257,7 @@ class BubbleService :
                 }
                 ui.dragging = true
                 // A panel anchored to a bubble that is moving would have to chase it.
-                closePanel(goHome = false)
+                closePanel()
                 dismissNotice()
                 showDropTarget()
             }
@@ -342,7 +342,7 @@ class BubbleService :
         super.onConfigurationChanged(newConfig)
         // Turned sideways, its old place may be off the screen.
         if (!::motion.isInitialized || ui.dragging || ui.leaving) return
-        closePanel(goHome = false)
+        closePanel()
         dismissNotice()
         settle()
     }
@@ -404,12 +404,18 @@ class BubbleService :
         val wm = windowManager ?: return
         if (panelView != null) return
         dismissNotice(keep = true)
-        // Up to the top first, as Messenger does: from there the window always has room, and the
-        // keyboard never covers the field.
+        // Beside where it already is. Messenger sends its bubble to the top first, because its
+        // window fills the screen; this one is small enough to open in place.
         val wide = screenW > screenH
         val left = homeX + dp(BUBBLE_WINDOW_DP) / 2f < screenW / 2f
-        val topY = topmost()
-        motion.to(edge(left), topY, Feel.GLIDE)
+        val place =
+            PanelPlace(
+                bubbleTop = homeY.toInt(),
+                bubbleSize = dp(BUBBLE_WINDOW_DP),
+                top = topmost().toInt(),
+                bottom = screenH - dp(8),
+                wanted = dp(PANEL_REST_DP + PANEL_LIST_DP),
+            )
         panelParams =
             // NOT overlayParams(): this one must be FOCUSABLE, because it hosts a text field and
             // an unfocusable window gets no keyboard. That is also what makes the clipboard
@@ -431,7 +437,7 @@ class BubbleService :
                 .apply {
                     softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 gravity = Gravity.TOP or Gravity.START
-                // Under the bubble, or beside it when the screen is lying down.
+                // Under or over the bubble, or beside it when the screen is lying down.
                 val beside = dp(BUBBLE_WINDOW_DP)
                 val centre = edge(left).toInt() + beside / 2
                 x =
@@ -439,7 +445,7 @@ class BubbleService :
                         else if (left) edge(true).toInt() + beside
                         else edge(false).toInt() - dp(BUBBLE_PANEL_WIDTH_DP))
                         .coerceIn(dp(10), (screenW - dp(BUBBLE_PANEL_WIDTH_DP + 10)).coerceAtLeast(dp(10)))
-                y = if (wide) topY.toInt() else topY.toInt() + beside
+                y = place.y(dp(PANEL_REST_DP))
             }
         val shown = mutableStateOf(true)
         panelShown = shown
@@ -448,7 +454,16 @@ class BubbleService :
                 .coerceIn(0f, 1f)
         val view =
             compose {
-                GrowFromBubble(shown.value, originInPanel) { BubblePanel(
+                GrowFromBubble(shown.value, originInPanel, if (place.above && !wide) 1f else 0f) { BubblePanel(
+                    listMaxDp =
+                        if (wide) PANEL_LIST_DP
+                        else
+                            ((place.room / resources.displayMetrics.density).toInt() - PANEL_REST_DP)
+                                .coerceIn(PANEL_LIST_MIN_DP, PANEL_LIST_DP),
+                    onInputFocus = {
+                        typing = it
+                        placePanel()
+                    },
                     onAction = ::runAction,
                     onRetryFailed = { downloader.retryAllFailed() },
                     onClear = BubbleTasks::forgetSettled,
@@ -458,7 +473,7 @@ class BubbleService :
                     onNoticeDismiss = { dismissNotice() },
                     onClose = { closePanel() },
                     onHide = {
-                        closePanel(goHome = false)
+                        closePanel()
                         stopSelf()
                     },
                     onTurnOff = {
@@ -489,6 +504,14 @@ class BubbleService :
                 true
             } else false
         }
+        typing = false
+        panelY = { height ->
+            if (wide) homeY.toInt().coerceAtMost(screenH - dp(8) - height).coerceAtLeast(topmost().toInt())
+            else place.y(height)
+        }
+        // Its height is only known once it is drawn, and changes as rows come and go. Posted: a
+        // window cannot be moved from inside its own layout pass.
+        view.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.post(::placePanel) }
         panelView = view
         runCatching {
                 wm.addView(view, panelParams)
@@ -498,6 +521,18 @@ class BubbleService :
     }
 
     private var panelShown: MutableState<Boolean>? = null
+    private var panelY: (Int) -> Int = { 0 }
+
+    /** The field has the keyboard, which would cover a window opened low on the screen. */
+    private var typing = false
+
+    private fun placePanel() {
+        val view = panelView?.takeIf { it.height > 0 } ?: return
+        val y = panelY(view.height).let { if (typing) minOf(it, dp(TYPING_Y_DP)) else it }
+        if (y == panelParams.y) return
+        panelParams.y = y
+        runCatching { windowManager?.updateViewLayout(view, panelParams) }
+    }
 
     private fun readClipboard(): String {
         val clip = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
@@ -639,8 +674,7 @@ class BubbleService :
         noticeView = null
     }
 
-    /** @param goHome false when something else is about to say where the bubble goes. */
-    private fun closePanel(goHome: Boolean = true) {
+    private fun closePanel() {
         val gone = panelView ?: return
         panelView = null
         panelShown?.value = false
@@ -650,7 +684,6 @@ class BubbleService :
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         runCatching { windowManager?.updateViewLayout(gone, panelParams) }
         takeAway(gone, FADE_MS)
-        if (goHome) motion.to(homeX, homeY, Feel.GLIDE)
     }
 
     private fun runAction(taskId: String, action: BubbleAction) {
@@ -699,7 +732,7 @@ class BubbleService :
         BubbleTasks.forgetSettled()
         scope.cancel()
         if (::motion.isInitialized) motion.stop()
-        closePanel(goHome = false)
+        closePanel()
         hideDropTarget(now = true)
         dismissNotice()
         main.removeCallbacksAndMessages(null)
@@ -739,6 +772,14 @@ class BubbleService :
         /** How far ahead a throw is judged, and the fastest one that still reads as a move. */
         private const val GLIDE_SECONDS = 0.18f
         private const val FASTEST_DP = 4200
+
+        /** The window's height without its list, the list's most, and the least worth scrolling. */
+        private const val PANEL_REST_DP = 300
+        private const val PANEL_LIST_DP = 208
+        private const val PANEL_LIST_MIN_DP = 72
+
+        /** High enough that the field stays clear of any keyboard. */
+        private const val TYPING_Y_DP = 96
 
         private const val DRAIN_MS = 220L
         private const val FADE_MS = 200L

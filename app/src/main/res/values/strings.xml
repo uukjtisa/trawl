@@ -927,6 +927,7 @@
     <string name="post_save_song">Also save the song</string>
     <string name="post_as_files">Files in a folder</string>
     <string name="post_as_slideshow">Slideshow video</string>
+    <string name="post_as_song_video">Video with the song</string>
     <string name="selected">Selected</string>
     <string name="save_as_audio">Save as audio</string>
     <string name="save_audio">Save audio</string>

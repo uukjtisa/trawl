@@ -16,9 +16,6 @@ internal enum class Feel(val stiffness: Float, val damping: Float) {
 
     /** Lands at the side after a throw, with one soft bounce. */
     LAND(230f, 0.62f),
-
-    /** Glides up when the window opens, and back when it closes. */
-    GLIDE(360f, 0.8f),
 }
 
 /** One spring on one axis. Plain numbers, so a test can run it without a phone. */
@@ -53,7 +50,7 @@ internal class Spring(var position: Float) {
 /**
  * Moves the bubble's window like something with weight. Every move is the same two springs with a
  * new target, so a move that interrupts another keeps the speed it had: catch the bubble mid
- * flight, throw it again, open it on the way, and it never jumps.
+ * flight, throw it again, and it never jumps.
  */
 internal class BubbleMotion(
     startX: Float,

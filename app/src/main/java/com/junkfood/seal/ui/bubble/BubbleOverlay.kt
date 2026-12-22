@@ -86,6 +86,7 @@ import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.text.input.KeyboardType
@@ -356,6 +357,8 @@ fun BubblePanel(
     onClear: () -> Unit,
     onDownload: (String) -> Unit,
     onReadClipboard: () -> String,
+    listMaxDp: Int,
+    onInputFocus: (Boolean) -> Unit,
     notice: BubbleNotice?,
     onNoticeDismiss: () -> Unit,
     onClose: () -> Unit,
@@ -477,7 +480,8 @@ fun BubblePanel(
                                 imeAction = ImeAction.Go,
                             ),
                         keyboardActions = KeyboardActions(onGo = { if (url.isNotBlank()) download() }),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier =
+                            Modifier.fillMaxWidth().onFocusChanged { onInputFocus(it.isFocused) },
                     )
                 }
                 // Only present when there is something to clear: a permanently visible X on an
@@ -586,7 +590,7 @@ fun BubblePanel(
                 // only rows that could be tapped were the ones still running.
                 Column(
                     modifier =
-                        Modifier.heightIn(max = 208.dp)
+                        Modifier.heightIn(max = listMaxDp.dp)
                             .verticalScroll(rememberScrollState())
                 ) {
                     tasks.forEach { task -> BubbleTaskRow(task, onAction) }
@@ -683,9 +687,14 @@ fun BubblePanel(
     }
 }
 
-/** The window grows out of the bubble above it, and shrinks back into it. */
+/** The window grows out of the bubble beside it, and shrinks back into it. */
 @Composable
-internal fun GrowFromBubble(shown: Boolean, originX: Float, content: @Composable () -> Unit) {
+internal fun GrowFromBubble(
+    shown: Boolean,
+    originX: Float,
+    originY: Float,
+    content: @Composable () -> Unit,
+) {
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
     val grown by
@@ -697,7 +706,7 @@ internal fun GrowFromBubble(shown: Boolean, originX: Float, content: @Composable
         )
     Box(
         Modifier.graphicsLayer {
-            transformOrigin = TransformOrigin(originX, 0f)
+            transformOrigin = TransformOrigin(originX, originY)
             scaleX = 0.35f + 0.65f * grown
             scaleY = 0.35f + 0.65f * grown
             alpha = (grown * 1.8f).coerceAtMost(1f)

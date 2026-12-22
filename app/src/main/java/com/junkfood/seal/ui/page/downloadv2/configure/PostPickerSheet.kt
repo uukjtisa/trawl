@@ -60,8 +60,10 @@ fun PostPickerSheet(
     var picked by remember(post) { mutableStateOf(post.items.indices.toSet()) }
     var withSong by remember(post) { mutableStateOf(post.music != null) }
     var slideshow by remember(post) { mutableStateOf(false) }
-    // Only pictures make a slideshow, and one picture is not a show.
-    val canSlideshow = picked.size > 1 && picked.none { post.items[it].isVideo }
+    // Only pictures make a slideshow. One picture needs the song: that is what gives it a length.
+    val oneWithSong = picked.size == 1 && withSong && post.music != null
+    val canSlideshow =
+        (picked.size > 1 || oneWithSong) && picked.none { post.items[it].isVideo }
     val all = picked.size == post.items.size
 
     SealModalBottomSheet(
@@ -112,7 +114,11 @@ fun PostPickerSheet(
                     options =
                         listOf(
                             false to stringResource(R.string.post_as_files),
-                            true to stringResource(R.string.post_as_slideshow),
+                            true to
+                                stringResource(
+                                    if (oneWithSong) R.string.post_as_song_video
+                                    else R.string.post_as_slideshow
+                                ),
                         ),
                     selected = slideshow,
                     onSelect = { slideshow = it },

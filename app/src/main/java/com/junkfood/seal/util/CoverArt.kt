@@ -253,19 +253,24 @@ object CoverArt {
         }
     }
 
-    /** The pictures one after another, over the song when there is one. */
+    /**
+     * The pictures one after another, over the song when there is one. A single picture is shown
+     * for [secondsEach] too, so the caller passes the length of the song.
+     */
     fun slideshow(
         context: Context,
         stills: List<File>,
         song: File?,
-        secondsEach: Int,
+        secondsEach: Double,
         out: File,
     ): Boolean {
         if (stills.isEmpty()) return false
         val length = stills.size * secondsEach
+        // Nothing moves in one picture, and a whole song of it at 25 frames takes minutes to make.
+        val fps = if (stills.size == 1) 10 else 25
         val fit =
             "scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2," +
-                "setsar=1,fps=25,format=yuv420p"
+                "setsar=1,fps=$fps,format=yuv420p"
         val chain =
             stills.indices.joinToString(";") { "[$it:v]$fit[v$it]" } +
                 ";" + stills.indices.joinToString("") { "[v$it]" } + "concat=n=${stills.size}:v=1:a=0[v]"

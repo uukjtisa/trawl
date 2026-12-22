@@ -6,6 +6,7 @@ package com.junkfood.seal.util
 // that is already on the phone into audio. Both run as tasks in DownloaderV2's queue, so progress,
 // cancel, retry and the floating window work for them as for any download.
 
+import android.media.MediaMetadataRetriever
 import android.util.Base64
 import android.webkit.MimeTypeMap
 import com.junkfood.seal.App
@@ -18,7 +19,7 @@ import okhttp3.Request
 /** Written to history as the engine, and how a post's folder is recognised again for deletion. */
 const val TRAWL_POST = "trawl-post"
 
-private const val SLIDE_SECONDS = 3
+private const val SLIDE_SECONDS = 3.0
 private const val AUDIO_TIMEOUT_SECONDS = 1800L
 
 object PostSaver {
@@ -62,7 +63,12 @@ object PostSaver {
             if (post.slideshow) {
                 val movie = File(root, "$name.mp4")
                 val stills = written.filter { MediaKind.of(it.path) == MediaKind.PICTURE }
-                if (!CoverArt.slideshow(App.context, stills, song, SLIDE_SECONDS, movie)) {
+                // One picture is a still for the song, so the song says how long it lasts.
+                val each =
+                    if (stills.size == 1 && song != null)
+                        secondsOf(song) ?: throw IOException("Could not read how long the song is")
+                    else SLIDE_SECONDS
+                if (!CoverArt.slideshow(App.context, stills, song, each, movie)) {
                     throw IOException("ffmpeg could not make the slideshow video")
                 }
                 // The parts were only for the video.
@@ -94,6 +100,22 @@ object PostSaver {
             )
         }
         paths
+    }
+
+    private fun secondsOf(file: File): Double? {
+        val reader = MediaMetadataRetriever()
+        return try {
+            reader.setDataSource(file.absolutePath)
+            reader
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull()
+                ?.takeIf { it > 0 }
+                ?.let { it / 1000.0 }
+        } catch (e: RuntimeException) {
+            null
+        } finally {
+            runCatching { reader.release() }
+        }
     }
 
     private fun fetch(

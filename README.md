@@ -186,7 +186,7 @@ step to the Kotlin function that implements it, so the two cannot quietly drift 
 - **Failed downloads try again by themselves**, three times unless you choose another number.
 - **Open a post in its own app** or your browser, from the three dots on any card or link.
 - **A picker for posts with several items.** Choose the pictures and clips, save them as files, or
-  make a slideshow video with the post's song.
+  make a slideshow video with the post's song. One photo works too.
 - **Audio, properly.** M4A without re-encoding, or MP3, Opus and OGG at the bitrate you choose, with
   title and cover art. It also works on a video you already downloaded.
 - **It asks before downloading something twice**, and only when the first file is still there.
