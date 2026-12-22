@@ -24,7 +24,11 @@ package com.junkfood.seal.ui.bubble
 // surface. If the permission is missing or revoked the service stops itself immediately rather
 // than throwing, and the user simply has the notification they always had.
 
-import android.animation.ValueAnimator
+import android.content.res.Configuration
+import android.graphics.PointF
+import android.os.Handler
+import android.os.Looper
+import android.view.HapticFeedbackConstants
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -61,7 +65,22 @@ import com.junkfood.seal.util.matchUrlFromSharedText
 import com.junkfood.seal.QuickDownloadActivity
 import android.view.MotionEvent
 import android.view.KeyEvent
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.setValue
+import com.junkfood.seal.download.Task
+import com.junkfood.seal.util.BUBBLE_MODE
+import com.junkfood.seal.util.BUBBLE_MODE_AUDIO
+import com.junkfood.seal.util.BUBBLE_MODE_VIDEO
+import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.Duplicates
+import com.junkfood.seal.util.PreferenceUtil.getInt
+import com.junkfood.seal.util.makeToast
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 
@@ -89,7 +108,9 @@ class BubbleService :
 
     private var windowManager: WindowManager? = null
 
-    private var bubbleView: ComposeView? = null
+    private var bubbleView: BubbleTouch? = null
+    private var bubbleContent: ComposeView? = null
+    private var noticeView: ComposeView? = null
     private var panelView: ComposeView? = null
     private var dropView: ComposeView? = null
 
@@ -97,7 +118,20 @@ class BubbleService :
     private lateinit var panelParams: WindowManager.LayoutParams
 
     private val ui = BubbleUi()
-    private var settleAnim: ValueAnimator? = null
+    private lateinit var motion: BubbleMotion
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = MainScope()
+
+    /** Where the bubble lives when no window is open: it goes back there. */
+    private var homeX = 0f
+    private var homeY = 0f
+
+    /** From window coordinates to the screen's. They differ by the status bar on some phones. */
+    private var originX = 0
+    private var originY = 0
+
+    /** Downloads started from here on Video or Audio. Nobody is looking at a sheet for these. */
+    private val fastIds = HashSet<String>()
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -128,6 +162,7 @@ class BubbleService :
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         addBubble()
+        followTasks()
     }
 
     /** Every overlay in here shares these flags; only size, gravity and touchability differ. */
@@ -165,18 +200,19 @@ class BubbleService :
                 x = screenW - dp(BUBBLE_SIZE_DP + 16 + BUBBLE_PAD_DP)
                 y = screenH / 2
             }
+        homeX = bubbleParams.x.toFloat()
+        homeY = bubbleParams.y.toFloat()
+        motion = BubbleMotion(homeX, homeY, ::animationsOn, ::place)
 
-        val view =
-            compose {
-                BubbleOverlay(
-                    ui = ui,
-                    onMove = ::moveBy,
-                    onDragStart = ::startDrag,
-                    onDragEnd = ::endDrag,
-                    onTap = ::togglePanel,
-                )
-            }
+        val content = compose { BubbleOverlay(ui) }
+        val view = BubbleTouch(this, touch)
+        // The window's root is what Compose asks for these, so the wrapper needs them too.
+        view.setViewTreeLifecycleOwner(this)
+        view.setViewTreeViewModelStoreOwner(this)
+        view.setViewTreeSavedStateRegistryOwner(this)
+        view.addView(content)
 
+        bubbleContent = content
         bubbleView = view
         runCatching { wm.addView(view, bubbleParams) }
             .onFailure {
@@ -187,73 +223,128 @@ class BubbleService :
             }
     }
 
-    // ── dragging ─────────────────────────────────────────────────────────────────────────────
+    // ── moving ───────────────────────────────────────────────────────────────────────────────
 
-    private fun startDrag() {
-        settleAnim?.cancel()
-        ui.dragging = true
-        // A panel anchored to a bubble that is moving would have to chase it. Closing is both
-        // simpler and what the mockup does.
-        closePanel()
-        showDropTarget()
-    }
+    private fun animationsOn(): Boolean =
+        Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
 
-    private fun moveBy(dx: Float, dy: Float) {
-        val wm = windowManager ?: return
+    private fun place(x: Float, y: Float) {
         val view = bubbleView ?: return
-        bubbleParams.x = (bubbleParams.x + dx.toInt()).coerceIn(-dp(8), screenW - dp(52))
-        bubbleParams.y = (bubbleParams.y + dy.toInt()).coerceIn(dp(24), screenH - dp(72))
-        runCatching { wm.updateViewLayout(view, bubbleParams) }
-        ui.hot = distanceToDropTarget() < dp(62)
+        bubbleParams.x = x.roundToInt()
+        bubbleParams.y = y.roundToInt()
+        runCatching { windowManager?.updateViewLayout(view, bubbleParams) }
     }
 
-    private fun endDrag() {
+    private val touch =
+        object : BubbleTouch.Listener {
+            private var fromX = 0f
+            private var fromY = 0f
+
+            override fun onPress(down: Boolean) {
+                ui.pressed = down
+            }
+
+            override fun onTap() = togglePanel()
+
+            override fun onDragStart() {
+                fromX = motion.currentX
+                fromY = motion.currentY
+                bubbleView?.let {
+                    val at = IntArray(2)
+                    it.getLocationOnScreen(at)
+                    originX = at[0] - bubbleParams.x
+                    originY = at[1] - bubbleParams.y
+                }
+                ui.dragging = true
+                // A panel anchored to a bubble that is moving would have to chase it.
+                closePanel(goHome = false)
+                dismissNotice()
+                showDropTarget()
+            }
+
+            override fun onDrag(dx: Float, dy: Float) = drag(fromX + dx, fromY + dy)
+
+            override fun onDragEnd(speedX: Float, speedY: Float) = release(speedX, speedY)
+        }
+
+    /** Follows the finger, unless the X has hold of it. */
+    private fun drag(x: Float, y: Float) {
+        val drain = drainAt()
+        val away = drain?.let { hypot(x - it.x, y - it.y) } ?: Float.MAX_VALUE
+        // Lets go later than it grabs, or a finger on the line would make it flicker.
+        val held = away < dp(if (ui.hot) PULL_OUT_DP else PULL_IN_DP)
+        if (held != ui.hot) {
+            ui.hot = held
+            bubbleView?.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        }
+        if (held && drain != null) motion.to(drain.x, drain.y, Feel.MAGNET)
+        else
+            motion.to(
+                x.coerceIn(-dp(8).toFloat(), (screenW - dp(52)).toFloat()),
+                y.coerceIn(topmost(), lowest()),
+                Feel.FOLLOW,
+            )
+    }
+
+    private fun release(speedX: Float, speedY: Float) {
         ui.dragging = false
         hideDropTarget()
         if (ui.hot) {
-            ui.hot = false
             // Dismissed for THIS run only. The bubble is a per-download surface; killing it for
             // good is a decision that belongs to the panel's "Turn off" and to Settings, not to
             // a drag someone made to get it out of the way of one video.
             TrawlLog.i("Bubble: dismissed by drop")
-            stopSelf()
+            ui.leaving = true
+            main.postDelayed({ stopSelf() }, DRAIN_MS)
             return
         }
-        snapToEdge()
+        settle(speedX, speedY)
     }
 
-    /** Distance from the bubble's centre to the X's centre, both in screen pixels. */
-    private fun distanceToDropTarget(): Float {
-        val bx = bubbleParams.x + dp(BUBBLE_WINDOW_DP) / 2f
-        val by = bubbleParams.y + dp(BUBBLE_WINDOW_DP) / 2f
-        val tx = screenW / 2f
-        val ty = screenH - dp(DROP_BOTTOM_DP) - dp(DROP_SIZE_DP) / 2f
-        return hypot(bx - tx, by - ty)
+    /** Where the bubble's window has to be to sit exactly on the X. Null until the X is drawn. */
+    private fun drainAt(): PointF? {
+        val drop = dropView?.takeIf { it.width > 0 } ?: return null
+        val at = IntArray(2)
+        drop.getLocationOnScreen(at)
+        val half = dp(BUBBLE_WINDOW_DP) / 2f
+        return PointF(
+            at[0] + drop.width / 2f - originX - half,
+            at[1] + drop.height / 2f - originY - half,
+        )
     }
+
+    private fun topmost() = dp(24).toFloat()
+
+    private fun lowest() = (screenH - dp(BUBBLE_WINDOW_DP)).toFloat().coerceAtLeast(topmost())
+
+    private fun edge(left: Boolean): Float =
+        (if (left) dp(8) - dp(BUBBLE_PAD_DP) else screenW - dp(BUBBLE_SIZE_DP + 8 + BUBBLE_PAD_DP))
+            .toFloat()
 
     /**
-     * Settles to whichever edge it was released nearer.
+     * Lands at a side, keeping the speed it was let go with.
      *
-     * Left free-floating, a bubble ends up parked over the middle of whatever the user is
-     * reading. Snapping is what makes it liveable.
+     * A throw counts from where it would have ended up, so a flick crosses the screen without
+     * being dragged past the middle. Left free-floating, a bubble ends up parked over whatever
+     * is being read.
      */
-    private fun snapToEdge() {
-        val wm = windowManager ?: return
-        val view = bubbleView ?: return
-        val target =
-            if (bubbleParams.x + dp(BUBBLE_WINDOW_DP) / 2 < screenW / 2)
-                dp(8) - dp(BUBBLE_PAD_DP)
-            else screenW - dp(BUBBLE_SIZE_DP + 8 + BUBBLE_PAD_DP)
-        settleAnim?.cancel()
-        settleAnim =
-            ValueAnimator.ofInt(bubbleParams.x, target).apply {
-                duration = 280
-                addUpdateListener {
-                    bubbleParams.x = it.animatedValue as Int
-                    runCatching { wm.updateViewLayout(view, bubbleParams) }
-                }
-                start()
-            }
+    private fun settle(speedX: Float = 0f, speedY: Float = 0f) {
+        val middle = motion.currentX + speedX * GLIDE_SECONDS + dp(BUBBLE_WINDOW_DP) / 2f
+        homeX = edge(left = middle < screenW / 2f)
+        homeY = (motion.currentY + speedY * GLIDE_SECONDS).coerceIn(topmost(), lowest())
+        val most = dp(FASTEST_DP).toFloat()
+        motion.to(
+            homeX, homeY, Feel.LAND, speedX.coerceIn(-most, most), speedY.coerceIn(-most, most),
+        )
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Turned sideways, its old place may be off the screen.
+        if (!::motion.isInitialized || ui.dragging || ui.leaving) return
+        closePanel(goHome = false)
+        dismissNotice()
+        settle()
     }
 
     private fun showDropTarget() {
@@ -271,13 +362,24 @@ class BubbleService :
         runCatching { wm.addView(view, params) }.onFailure { dropView = null }
     }
 
-    private fun hideDropTarget() {
-        val wm = windowManager ?: return
-        dropView?.let { v ->
-            runCatching { wm.removeView(v) }
-            v.disposeComposition()
-        }
+    private fun hideDropTarget(now: Boolean = false) {
+        val gone = dropView ?: return
         dropView = null
+        // It fades by itself once nothing is being dragged; the window only has to wait for that.
+        takeAway(gone, if (now) 0L else FADE_MS)
+    }
+
+    /** Windows still playing their way out, so the service can end without leaving one behind. */
+    private val leavingViews = HashSet<ComposeView>()
+
+    private fun takeAway(view: ComposeView, afterMs: Long) {
+        leavingViews += view
+        val remove = Runnable {
+            if (!leavingViews.remove(view)) return@Runnable
+            runCatching { windowManager?.removeView(view) }
+            view.disposeComposition()
+        }
+        if (afterMs == 0L) remove.run() else main.postDelayed(remove, afterMs)
     }
 
     // ── the panel ────────────────────────────────────────────────────────────────────────────
@@ -301,6 +403,13 @@ class BubbleService :
     private fun openPanel() {
         val wm = windowManager ?: return
         if (panelView != null) return
+        dismissNotice(keep = true)
+        // Up to the top first, as Messenger does: from there the window always has room, and the
+        // keyboard never covers the field.
+        val wide = screenW > screenH
+        val left = homeX + dp(BUBBLE_WINDOW_DP) / 2f < screenW / 2f
+        val topY = topmost()
+        motion.to(edge(left), topY, Feel.GLIDE)
         panelParams =
             // NOT overlayParams(): this one must be FOCUSABLE, because it hosts a text field and
             // an unfocusable window gets no keyboard. That is also what makes the clipboard
@@ -322,32 +431,34 @@ class BubbleService :
                 .apply {
                     softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 gravity = Gravity.TOP or Gravity.START
-                // Centred on the bubble, then clamped inside the screen -- the mockup's own
-                // placement maths (renderPanel()).
+                // Under the bubble, or beside it when the screen is lying down.
+                val beside = dp(BUBBLE_WINDOW_DP)
+                val centre = edge(left).toInt() + beside / 2
                 x =
-                    (bubbleParams.x + dp(BUBBLE_WINDOW_DP) / 2 - dp(BUBBLE_PANEL_WIDTH_DP) / 2)
+                    (if (!wide) centre - dp(BUBBLE_PANEL_WIDTH_DP) / 2
+                        else if (left) edge(true).toInt() + beside
+                        else edge(false).toInt() - dp(BUBBLE_PANEL_WIDTH_DP))
                         .coerceIn(dp(10), (screenW - dp(BUBBLE_PANEL_WIDTH_DP + 10)).coerceAtLeast(dp(10)))
-                // Below the bubble by default; above it when there is not room below, so the
-                // panel never opens off the bottom of the screen.
-                y =
-                    (if (bubbleParams.y + dp(70 + BUBBLE_PAD_DP + PANEL_EST_H_DP) > screenH)
-                            bubbleParams.y + dp(BUBBLE_PAD_DP) - dp(PANEL_EST_H_DP + 6)
-                        else bubbleParams.y + dp(70 + BUBBLE_PAD_DP))
-                        .coerceAtLeast(dp(38))
-                panelAnchorY = y
+                y = if (wide) topY.toInt() else topY.toInt() + beside
             }
+        val shown = mutableStateOf(true)
+        panelShown = shown
+        val originInPanel =
+            ((edge(left) + dp(BUBBLE_WINDOW_DP) / 2f - panelParams.x) / dp(BUBBLE_PANEL_WIDTH_DP))
+                .coerceIn(0f, 1f)
         val view =
             compose {
-                BubblePanel(
+                GrowFromBubble(shown.value, originInPanel) { BubblePanel(
                     onAction = ::runAction,
                     onRetryFailed = { downloader.retryAllFailed() },
                     onClear = BubbleTasks::forgetSettled,
                     onDownload = ::startDownload,
                     onReadClipboard = ::readClipboard,
-                    onInputFocus = ::liftForKeyboard,
-                    onClose = ::closePanel,
+                    notice = ui.notice,
+                    onNoticeDismiss = { dismissNotice() },
+                    onClose = { closePanel() },
                     onHide = {
-                        closePanel()
+                        closePanel(goHome = false)
                         stopSelf()
                     },
                     onTurnOff = {
@@ -358,7 +469,7 @@ class BubbleService :
                         PreferenceUtil.switchFloatingBubble(false)
                         stopSelf()
                     },
-                )
+                ) }
             }
         // A focusable overlay receives the BACK key. Unhandled, it would reach whatever app is
         // underneath -- so the user's "close this" would navigate someone else's app instead.
@@ -386,21 +497,7 @@ class BubbleService :
             .onFailure { panelView = null }
     }
 
-    /**
-     * Lifts the panel clear of the keyboard while the field has focus, and puts it back after.
-     *
-     * SOFT_INPUT_ADJUST_RESIZE cannot save a window at a fixed y that the IME simply covers, and
-     * a bubble parked low on the screen anchors its panel low by definition.
-     */
-    private fun liftForKeyboard(focused: Boolean) {
-        val wm = windowManager ?: return
-        val view = panelView ?: return
-        panelParams.y = if (focused) dp(96) else panelAnchorY
-        runCatching { wm.updateViewLayout(view, panelParams) }
-    }
-
-    /** Where the panel sits when nothing is being typed -- remembered so it can go back. */
-    private var panelAnchorY = 0
+    private var panelShown: MutableState<Boolean>? = null
 
     private fun readClipboard(): String {
         val clip = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
@@ -415,34 +512,145 @@ class BubbleService :
     }
 
     /**
-     * Hands the link to QuickDownloadActivity -- the app's own share-intent entry point.
-     *
-     * The bubble deliberately does NOT enqueue the download itself: choosing format, quality and
-     * playlist handling is a whole screen's worth of decisions, and reimplementing it inside a
-     * 300dp overlay would be a second, worse copy of a flow that already exists.
+     * On "Ask first" the link goes to QuickDownloadActivity, the app's own share entry point:
+     * choosing a format is a whole screen's worth of decisions. On Video or Audio there is nothing
+     * to choose, so it is queued right here with the saved preset.
      */
     private fun startDownload(url: String) {
         val link = url.trim()
         if (link.isBlank()) return
+        when (BUBBLE_MODE.getInt()) {
+            BUBBLE_MODE_VIDEO -> queueNow(link, audio = false)
+            BUBBLE_MODE_AUDIO -> queueNow(link, audio = true)
+            else -> openSheet(link)
+        }
+    }
+
+    private fun openSheet(link: String, pickFor: String? = null) {
         closePanel()
         val intent =
             Intent(this, QuickDownloadActivity::class.java).apply {
                 action = Intent.ACTION_SEND
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, link)
+                pickFor?.let { putExtra(QuickDownloadActivity.EXTRA_PICK_FOR, it) }
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
         runCatching { startActivity(intent) }
             .onFailure { TrawlLog.e("Bubble: could not open the download sheet", it) }
     }
 
-    private fun closePanel() {
-        val wm = windowManager ?: return
-        panelView?.let { v ->
-            runCatching { wm.removeView(v) }
-            v.disposeComposition()
+    private fun queueNow(text: String, audio: Boolean, again: Boolean = false) {
+        val link = matchUrlFromSharedText(text).orEmpty()
+        if (!link.startsWith("http")) {
+            makeToast(R.string.url_empty)
+            return
         }
+        if (!PreferenceUtil.isNetworkAvailableForDownload()) {
+            makeToast(PreferenceUtil.getNetworkErrorMessage())
+            return
+        }
+        scope.launch {
+            val here =
+                if (again) null
+                else withContext(Dispatchers.IO) { Duplicates.of(listOf(link)).firstOrNull() }
+            if (here != null) {
+                say(
+                    BubbleNotice(
+                        title = here.videoTitle,
+                        reason = getString(R.string.bubble_already_here),
+                        failed = false,
+                        action = getString(R.string.download_again),
+                    ) {
+                        dismissNotice()
+                        queueNow(link, audio, again = true)
+                    }
+                )
+                return@launch
+            }
+            val preferences =
+                DownloadUtil.DownloadPreferences.createFromPreferences().copy(extractAudio = audio)
+            val task = Task(url = link, preferences = preferences, fast = true)
+            fastIds += task.id
+            downloader.enqueue(task)
+        }
+    }
+
+    // ── saying what happened ─────────────────────────────────────────────────────────────────
+
+    /** Hops when a download lands, and says why when a fast one does not. */
+    private fun followTasks() {
+        scope.launch {
+            var before = BubbleTasks.tasks.value.associate { it.id to it.state }
+            BubbleTasks.tasks.collect { rows ->
+                for (row in rows) {
+                    if (before[row.id] == row.state) continue
+                    if (row.finished) ui.cheers++
+                    if (row.error && row.id in fastIds) sayFailed(row)
+                }
+                before = rows.associate { it.id to it.state }
+            }
+        }
+    }
+
+    private fun sayFailed(row: BubbleTask) =
+        say(
+            BubbleNotice(
+                title = row.title,
+                reason = row.reason.ifBlank { getString(R.string.download_error_msg) },
+                failed = true,
+                action = getString(if (row.pick) R.string.pick_items else R.string.retry),
+            ) {
+                dismissNotice()
+                runAction(row.id, if (row.pick) BubbleAction.PICK else BubbleAction.RETRY)
+            }
+        )
+
+    private val noticeTimeout = Runnable { dismissNotice() }
+
+    /** In the open window when there is one, otherwise on a card beside the bubble. */
+    private fun say(notice: BubbleNotice) {
+        dismissNotice()
+        ui.notice = notice
+        main.postDelayed(noticeTimeout, NOTICE_MS)
+        if (panelView != null || ui.dragging) return
+        val wm = windowManager ?: return
+        val left = homeX + dp(BUBBLE_WINDOW_DP) / 2f < screenW / 2f
+        val params =
+            overlayParams().apply {
+                gravity = Gravity.TOP or Gravity.START
+                x =
+                    if (left) homeX.toInt() + dp(BUBBLE_WINDOW_DP)
+                    else homeX.toInt() - dp(BUBBLE_NOTICE_WIDTH_DP)
+                y = homeY.toInt()
+            }
+        val view = compose { BubbleNoticeWindow(notice, left) { dismissNotice() } }
+        noticeView = view
+        runCatching { wm.addView(view, params) }.onFailure { noticeView = null }
+    }
+
+    /** @param keep only the card beside the bubble goes: the opening window shows it instead. */
+    private fun dismissNotice(keep: Boolean = false) {
+        if (!keep) {
+            main.removeCallbacks(noticeTimeout)
+            ui.notice = null
+        }
+        noticeView?.let { takeAway(it, 0L) }
+        noticeView = null
+    }
+
+    /** @param goHome false when something else is about to say where the bubble goes. */
+    private fun closePanel(goHome: Boolean = true) {
+        val gone = panelView ?: return
         panelView = null
+        panelShown?.value = false
+        // On its way out it must not hold the keyboard or catch a touch.
+        panelParams.flags =
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        runCatching { windowManager?.updateViewLayout(gone, panelParams) }
+        takeAway(gone, FADE_MS)
+        if (goHome) motion.to(homeX, homeY, Feel.GLIDE)
     }
 
     private fun runAction(taskId: String, action: BubbleAction) {
@@ -450,6 +658,10 @@ class BubbleService :
             BubbleAction.PAUSE -> downloader.pause(taskId)
             BubbleAction.RESUME -> downloader.resume(taskId)
             BubbleAction.CANCEL -> downloader.cancel(taskId)
+            BubbleAction.PICK ->
+                downloader.getTaskStateMap().keys.firstOrNull { it.id == taskId }?.let {
+                    openSheet(it.url, pickFor = it.id)
+                }
             // restart() wants the Task itself, and the id is all the overlay has -- it is
             // deliberately holding a flat snapshot, not live domain objects.
             BubbleAction.RETRY ->
@@ -485,14 +697,17 @@ class BubbleService :
         // does -- running, queued or paused -- so closing the window mid-download and reopening it
         // shows the download still going.
         BubbleTasks.forgetSettled()
-        settleAnim?.cancel()
-        closePanel()
-        hideDropTarget()
-        bubbleView?.let { view ->
-            runCatching { windowManager?.removeView(view) }
-            view.disposeComposition()
-        }
+        scope.cancel()
+        if (::motion.isInitialized) motion.stop()
+        closePanel(goHome = false)
+        hideDropTarget(now = true)
+        dismissNotice()
+        main.removeCallbacksAndMessages(null)
+        leavingViews.toList().forEach { takeAway(it, 0L) }
+        bubbleView?.let { view -> runCatching { windowManager?.removeView(view) } }
+        bubbleContent?.disposeComposition()
         bubbleView = null
+        bubbleContent = null
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         store.clear()
         super.onDestroy()
@@ -517,8 +732,17 @@ class BubbleService :
         private const val DROP_SIZE_DP = 58
         private const val DROP_BOX_DP = 90
 
-        /** Enough of an estimate to decide "below the bubble" from "above it". */
-        private const val PANEL_EST_H_DP = 250
+        /** How near the X catches the bubble, and how far it takes to pull it loose. */
+        private const val PULL_IN_DP = 84
+        private const val PULL_OUT_DP = 124
+
+        /** How far ahead a throw is judged, and the fastest one that still reads as a move. */
+        private const val GLIDE_SECONDS = 0.18f
+        private const val FASTEST_DP = 4200
+
+        private const val DRAIN_MS = 220L
+        private const val FADE_MS = 200L
+        private const val NOTICE_MS = 9_000L
 
         fun canDrawOverlays(context: Context): Boolean =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(context)

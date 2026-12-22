@@ -35,6 +35,8 @@ data class Task(
     val type: TypeInfo = TypeInfo.URL,
     val preferences: DownloadUtil.DownloadPreferences,
     val id: String = makeId(url, type, preferences),
+    /** Started from the floating window on Video or Audio, with no sheet to ask in. */
+    val fast: Boolean = false,
 ) : Comparable<Task> {
 
     val timeCreated: Long = System.currentTimeMillis()
@@ -148,6 +150,8 @@ data class Task(
             override val action: RestartableAction,
             val message: String = "",
             @Transient private val cause: Throwable? = null,
+            /** Not broken, only undecided: the post has several items and one must be picked. */
+            val pick: Boolean = false,
         ) : DownloadState, Restartable {
             constructor(
                 throwable: Throwable,

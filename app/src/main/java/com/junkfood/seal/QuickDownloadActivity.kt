@@ -71,8 +71,11 @@ class QuickDownloadActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
-        const val LEFT_OPEN_MS = 2 * 60 * 1000L
+    companion object {
+        private const val LEFT_OPEN_MS = 2 * 60 * 1000L
+
+        /** The id of a download that stopped at a post with several items: open its picker. */
+        const val EXTRA_PICK_FOR = "dev.niccc2007.trawl.PICK_FOR"
     }
 
     /** One per sheet: closing the first of two shares must not let go for the second. */
@@ -143,7 +146,11 @@ class QuickDownloadActivity : ComponentActivity() {
         }
 
         val viewModel: DownloadDialogViewModel = getViewModel()
-        viewModel.postAction(Action.ShowSheet(listOf(sharedUrlCached)))
+        val pickFor = intent.getStringExtra(EXTRA_PICK_FOR)
+        viewModel.postAction(
+            if (pickFor != null) Action.PickItems(sharedUrlCached, pickFor)
+            else Action.ShowSheet(listOf(sharedUrlCached))
+        )
         dialog = viewModel
         lifecycleScope.launch {
             combine(viewModel.sheetValueFlow, viewModel.selectionStateFlow) { _, _ -> }

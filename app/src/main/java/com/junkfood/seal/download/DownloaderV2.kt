@@ -36,6 +36,8 @@ import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.PostSaver
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.AUTO_RETRIES
+import com.junkfood.seal.util.DirectResolvers
+import com.junkfood.seal.util.withReason
 import com.junkfood.seal.util.LAST_EXIT_CRASHED
 import com.junkfood.seal.util.MAX_CONCURRENT_DOWNLOADS
 import com.junkfood.seal.util.NotificationUtil
@@ -584,6 +586,48 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         }
     }
 
+    /**
+     * A post with several items cannot be downloaded without knowing which. The sheet used to find
+     * that out before it queued anything, so every X link waited behind a spinner for the sake of
+     * the few that need the question. Now it is queued first, and only those few stop here.
+     */
+    private fun Task.stoppedToAsk(): Boolean {
+        if (type != TypeInfo.URL || preferences.formatIdString.isNotBlank()) return false
+        if (DirectResolvers.of(url)?.post == null) return false
+        val post = DownloadUtil.resolvePost(url) ?: return false
+        val choice =
+            PostChoice.of(post.items, post.music != null, preferences.extractAudio, fast)
+        if (choice == PostChoice.DOWNLOAD) return false
+        // Paused or cancelled meanwhile: that state is the answer, not this one.
+        if (downloadState !is FetchingInfo) return true
+        val reason =
+            if (choice == PostChoice.NOTHING_TO_PLAY) appContext.getString(R.string.post_only_pictures)
+            else
+                appContext.resources.getQuantityString(
+                    R.plurals.post_has_items, post.items.size, post.items.size,
+                )
+        viewState =
+            Task.ViewState(
+                url = url,
+                title = post.title,
+                uploader = post.uploader,
+                thumbnailUrl = post.thumbnail ?: post.items.first().thumbnail,
+            )
+        downloadState =
+            Error(
+                action = FetchInfo,
+                message = withReason(reason),
+                // The picker saves files. It has nothing to offer somebody who wants the sound.
+                pick = !preferences.extractAudio,
+            )
+        NotificationUtil.notifyError(
+            title = viewState.title,
+            notificationId = notificationId,
+            report = reason,
+        )
+        return true
+    }
+
     private fun Task.fetchInfo() {
         if (downloadState != Idle) return
         val task = this
@@ -593,6 +637,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         // once used to have its Error overwritten with FetchingInfo, a card that never moves.
         scope
             .launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
+                if (stoppedToAsk()) return@launch
                 DownloadUtil.fetchVideoInfoFromUrl(
                         url = url,
                         playlistIndex = playlistIndex,

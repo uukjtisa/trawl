@@ -65,6 +65,10 @@ data class BubbleTask(
      * gap. Age is what tells those two apart.
      */
     val firstSeenAtMillis: Long = 0L,
+    /** Why it failed, in one line. Blank when nobody said. */
+    val reason: String = "",
+    /** It stopped at a post with several items: the verb is to pick, not to retry. */
+    val pick: Boolean = false,
 ) {
     val error: Boolean
         get() = state == BubbleTaskState.ERROR
@@ -95,6 +99,7 @@ enum class BubbleAction {
     RESUME,
     RETRY,
     CANCEL,
+    PICK,
 }
 
 object BubbleTasks {

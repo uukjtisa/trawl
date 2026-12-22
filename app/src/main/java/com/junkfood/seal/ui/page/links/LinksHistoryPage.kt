@@ -155,7 +155,11 @@ enum class LinkFilter(val labelRes: Int) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LinksHistoryPage(onNavigateBack: () -> Unit, onRedownload: (String) -> Unit) {
+fun LinksHistoryPage(
+    onNavigateBack: () -> Unit,
+    onPick: (Task) -> Unit,
+    onRedownload: (String) -> Unit,
+) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(LinkFilter.ALL) }
@@ -317,7 +321,7 @@ fun LinksHistoryPage(onNavigateBack: () -> Unit, onRedownload: (String) -> Unit)
                     grouped.forEach { (day, rows) ->
                         if (day.isNotEmpty()) item(key = "h-$day") { DayHeader(day) }
                         items(rows, key = { it.info.id }) { entry ->
-                            LinkRow(entry, downloader) { onRedownload(entry.info.videoUrl) }
+                            LinkRow(entry, downloader, onPick) { onRedownload(entry.info.videoUrl) }
                         }
                     }
                 }
@@ -422,6 +426,7 @@ private fun DayHeader(day: String) {
 private fun LinkRow(
     entry: LinkEntry,
     downloader: DownloaderV2,
+    onPick: (Task) -> Unit,
     onRedownload: () -> Unit,
 ) {
     val live by rememberLiveDownload(entry.info.videoUrl, downloader)
@@ -508,7 +513,12 @@ private fun LinkRow(
                 .clip(RoundedCornerShape(11.dp))
                 .background(tokens.surfaceHigh)
                 .clickable(enabled = live?.underway != true) {
-                    live?.again(downloader) ?: onRedownload()
+                    val now = live
+                    when {
+                        now == null -> onRedownload()
+                        now.pick -> onPick(now.task)
+                        else -> now.again(downloader)
+                    }
                 },
             contentAlignment = Alignment.Center,
         ) {

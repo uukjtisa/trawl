@@ -204,6 +204,11 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 animatedComposable(Route.LINKS_HISTORY) {
                     LinksHistoryPage(
                         onNavigateBack = onNavigateBack,
+                        onPick = {
+                            dialogViewModel.postAction(
+                                DownloadDialogViewModel.Action.PickItems(it.url, it.id)
+                            )
+                        },
                         onRedownload = { url ->
                             dialogViewModel.postAction(
                                 DownloadDialogViewModel.Action.ShowSheet(listOf(url))

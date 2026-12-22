@@ -72,6 +72,9 @@ private const val SITE_SAID = "Reason: "
 fun shortReason(error: String): String? =
     error.lineSequence().firstOrNull()?.takeIf { it.startsWith(SITE_SAID) }?.removePrefix(SITE_SAID)
 
+/** Puts [reason] where [shortReason] finds it. */
+internal fun withReason(reason: String): String = SITE_SAID + reason
+
 object DownloadUtil {
 
     private val jsonFormat = Json { ignoreUnknownKeys = true }
@@ -1059,6 +1062,18 @@ object DownloadUtil {
      * Blocking, like every resolver: call it off the main thread.
      */
     fun resolvePost(url: String): PageMedia? {
+        knownPost(url)?.let { return it }
+        return readPost(url)?.also { postCache[url] = System.currentTimeMillis() to it }
+    }
+
+    /** The post behind [url] when it was read a moment ago, so its picker can open at once. */
+    fun knownPost(url: String): PageMedia? =
+        postCache[url]?.takeIf { (at, _) -> System.currentTimeMillis() - at < POST_FRESH_MS }?.second
+
+    private const val POST_FRESH_MS = 10 * 60 * 1000L
+    private val postCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, PageMedia>>()
+
+    private fun readPost(url: String): PageMedia? {
         resolvePage(url)
         pageCache[url]?.second?.let { return it.takeIf { m -> m.items.isNotEmpty() } }
         val post = DirectResolvers.of(url)?.post ?: return null

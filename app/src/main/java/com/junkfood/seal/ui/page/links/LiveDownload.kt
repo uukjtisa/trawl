@@ -16,6 +16,8 @@ internal data class LiveDownload(
     val percent: Int? = null,
     /** Which automatic retry it is waiting for, 0 when it is waiting for its turn. */
     val attempt: Int = 0,
+    /** It stopped at a post with several items. Trying again would only ask again. */
+    val pick: Boolean = false,
 ) {
     enum class Phase {
         QUEUED,
@@ -53,7 +55,7 @@ internal data class LiveDownload(
                         (ds.progress * 100).toInt().takeIf { ds.progress >= 0f }?.coerceAtMost(100),
                     )
                 is Task.DownloadState.Paused -> LiveDownload(task, Phase.PAUSED)
-                is Task.DownloadState.Error -> LiveDownload(task, Phase.FAILED)
+                is Task.DownloadState.Error -> LiveDownload(task, Phase.FAILED, pick = ds.pick)
             }
         }
     }

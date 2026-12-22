@@ -202,6 +202,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.foundation.ExperimentalFoundationApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -1140,6 +1141,8 @@ fun NewHomePage(
                                 UiAction.Delete -> showActiveDeleteDialog = true
                                 UiAction.Resume -> downloader.resume(task)
                                 UiAction.Retry -> downloader.restart(task)
+                                UiAction.PickItems ->
+                                    dialogViewModel.postAction(Action.PickItems(task.url, task.id))
                                 is UiAction.CopyErrorReport -> {
                                     clipboardManager.setText(
                                         AnnotatedString(getErrorReport(action.throwable, task.url))
@@ -1713,6 +1716,7 @@ fun ActiveDownloadCard(
     var showMenu by remember { mutableStateOf(false) }
     
     val downloadState = state.downloadState
+    val needsPick = (downloadState as? Task.DownloadState.Error)?.pick == true
     val progress = when (downloadState) {
         is Task.DownloadState.Running -> downloadState.progress
         is Task.DownloadState.Paused -> downloadState.progress ?: -1f
@@ -1909,6 +1913,7 @@ fun ActiveDownloadCard(
                 Column(
                     modifier = Modifier
                         .weight(1f)
+                        .clickable(enabled = needsPick) { onAction(UiAction.PickItems) }
                         .padding(start = 12.dp, end = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -2049,8 +2054,26 @@ fun ActiveDownloadCard(
                             )
                         }
                         
+                        // A post that needs a choice would only stop at the same question again.
+                        if (needsPick) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.pick_items)) },
+                                onClick = {
+                                    onAction(UiAction.PickItems)
+                                    showMenu = false
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Checklist,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            )
+                        }
+
                         // Retry option for canceled or failed downloads
-                        if (downloadState is Task.DownloadState.Canceled || downloadState is Task.DownloadState.Error) {
+                        else if (downloadState is Task.DownloadState.Canceled || downloadState is Task.DownloadState.Error) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.retry)) },
                                 onClick = {

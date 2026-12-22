@@ -350,6 +350,7 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
                 is Action.FetchFormats -> url
                 is Action.FetchPlaylist -> url
                 is Action.FetchDirectFormats -> url
+                is Action.PickItems -> url
                 else -> ""
             }
         }

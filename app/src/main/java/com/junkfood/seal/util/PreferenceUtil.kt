@@ -181,6 +181,12 @@ const val PORNHUB_CDN_FIRST = "pornhub_cdn_first"
 // fills a text field and nothing more, so there is nothing to protect the user from. Only
 // readable while that window has focus -- since Android 10 an unfocused app reads null.
 const val CLIPBOARD_AUTOPASTE = "clipboard_autopaste"
+// What a link pasted in the floating window becomes: 0 asks in the sheet, 1 is a video and 2 is
+// audio, both queued at once with the saved preset.
+const val BUBBLE_MODE = "bubble_mode"
+const val BUBBLE_MODE_ASK = 0
+const val BUBBLE_MODE_VIDEO = 1
+const val BUBBLE_MODE_AUDIO = 2
 // Whether "Delete" also removes the downloaded file. Default ON: leaving the file behind while
 // removing its only listing is how storage fills with things the app can no longer show you.
 const val DELETE_FILE_WITH_ENTRY = "delete_file_with_entry"
@@ -441,6 +447,7 @@ private val IntPreferenceDefaults =
         // 3, not his 5: iAware killed Trawl mid-download with several running on a 4 GB phone.
         MAX_CONCURRENT_DOWNLOADS to 3,
         AUTO_RETRIES to 3,
+        BUBBLE_MODE to BUBBLE_MODE_ASK,
         AUDIO_BITRATE to DEFAULT_AUDIO_BITRATE,
         ARIA2C_CONNECTIONS to ARIA2C_DEFAULT_CONNECTIONS,
     )

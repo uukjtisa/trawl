@@ -16,15 +16,24 @@ package com.junkfood.seal.ui.bubble
 // all -- which is exactly what he saw: "the flaoting window aint een clickable its liek a
 // design".
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.material.icons.outlined.Checklist
+import androidx.compose.runtime.mutableIntStateOf
+import com.junkfood.seal.ui.component.TrawlSegmented
+import com.junkfood.seal.util.BUBBLE_MODE
+import com.junkfood.seal.util.BUBBLE_MODE_ASK
+import com.junkfood.seal.util.BUBBLE_MODE_AUDIO
+import com.junkfood.seal.util.BUBBLE_MODE_VIDEO
+import com.junkfood.seal.util.PreferenceUtil.getInt
+import com.junkfood.seal.util.PreferenceUtil.updateInt
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -63,9 +72,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.pointer.changedToUp
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -76,16 +82,15 @@ import androidx.compose.ui.unit.sp
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.theme.LocalTrawlTokens
 import com.junkfood.seal.ui.theme.SealTheme
-import kotlin.math.hypot
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.remember
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.text.KeyboardOptions
@@ -144,18 +149,20 @@ const val BUBBLE_WINDOW_DP = BUBBLE_SIZE_DP + 2 * BUBBLE_PAD_DP
 class BubbleUi {
     var dragging by mutableStateOf(false)
     var hot by mutableStateOf(false)
+    var pressed by mutableStateOf(false)
+
+    /** Dropped on the X: it goes down the drain before its window goes. */
+    var leaving by mutableStateOf(false)
+
+    /** Counts finished downloads, and each one makes the bubble hop. */
+    var cheers by mutableIntStateOf(0)
+    var notice by mutableStateOf<BubbleNotice?>(null)
 }
 
 // ── the bubble ───────────────────────────────────────────────────────────────────────────────
 
 @Composable
-fun BubbleOverlay(
-    ui: BubbleUi,
-    onMove: (Float, Float) -> Unit,
-    onDragStart: () -> Unit,
-    onDragEnd: () -> Unit,
-    onTap: () -> Unit,
-) {
+fun BubbleOverlay(ui: BubbleUi) {
     // Collected rather than passed: the overlay is composed by the Service, which has no access
     // to the Activity's state.
     val tasks by BubbleTasks.tasks.collectAsState()
@@ -192,13 +199,22 @@ fun BubbleOverlay(
             animateFloatAsState(
                 targetValue =
                     when {
+                        ui.leaving -> 0f
                         ui.hot -> 0.82f
                         ui.dragging -> 1.08f
+                        ui.pressed -> 0.88f
                         else -> 1f
                     },
-                animationSpec = tween(200, easing = CubicBezierEasing(0.2f, 0.8f, 0.3f, 1f)),
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = 600f),
                 label = "bubbleGrab",
             )
+        val pop = remember { Animatable(0f) }
+        LaunchedEffect(Unit) { pop.animateTo(1f, spring(dampingRatio = 0.55f, stiffness = 350f)) }
+        LaunchedEffect(ui.cheers) {
+            if (ui.cheers == 0) return@LaunchedEffect
+            pop.animateTo(1.12f, tween(110))
+            pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 420f))
+        }
 
         Box(
             modifier =
@@ -207,13 +223,8 @@ fun BubbleOverlay(
                 // scale has somewhere to grow into.
                 Modifier.size(BUBBLE_WINDOW_DP.dp)
                     .padding(BUBBLE_PAD_DP.dp)
-                    .graphicsScale(scale)
-                    .bubbleGestures(
-                        onMove = onMove,
-                        onDragStart = onDragStart,
-                        onDragEnd = onDragEnd,
-                        onTap = onTap,
-                    )
+                    // An overshoot dips under zero on the way out, which would flip it over.
+                    .graphicsScale((scale * pop.value).coerceAtLeast(0f))
                     .drawBehind {
                         // Rings sit outside the core, innermost first, 3dp thick with a 2dp gap.
                         val visible = active.take(MAX_RINGS)
@@ -277,48 +288,6 @@ fun BubbleOverlay(
     }
 }
 
-
-/**
- * One gesture loop that tells a TAP from a DRAG.
- *
- * Two stacked detectors (`detectTapGestures` plus `detectDragGestures`) would be shorter, but
- * whether the tap detector survives a drag depends on which of them consumes the move first --
- * an ordering dependency that is invisible in the source and breaks silently. This is explicit:
- * one down, watch for slop, and on the up decide which of the two things happened.
- */
-private fun Modifier.bubbleGestures(
-    onMove: (Float, Float) -> Unit,
-    onDragStart: () -> Unit,
-    onDragEnd: () -> Unit,
-    onTap: () -> Unit,
-): Modifier =
-    this.pointerInput(Unit) {
-        awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false)
-            var moved = false
-            // DISTANCE travelled, not net displacement. The bubble's window follows the finger,
-            // so the pointer's position within the view keeps snapping back toward where it
-            // started -- a signed sum hovers around zero and the gesture never registers as a
-            // drag, which is why dragging kept opening the panel instead of moving it.
-            var travelled = 0f
-            while (true) {
-                val event = awaitPointerEvent()
-                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                if (change.changedToUp()) break
-                val delta = change.positionChange()
-                travelled += hypot(delta.x, delta.y)
-                if (!moved && travelled > viewConfiguration.touchSlop) {
-                    moved = true
-                    onDragStart()
-                }
-                if (moved) {
-                    change.consume()
-                    onMove(delta.x, delta.y)
-                }
-            }
-            if (moved) onDragEnd() else onTap()
-        }
-    }
 
 // ── the drop target ──────────────────────────────────────────────────────────────────────────
 
@@ -387,13 +356,20 @@ fun BubblePanel(
     onClear: () -> Unit,
     onDownload: (String) -> Unit,
     onReadClipboard: () -> String,
-    onInputFocus: (Boolean) -> Unit,
+    notice: BubbleNotice?,
+    onNoticeDismiss: () -> Unit,
     onClose: () -> Unit,
     onHide: () -> Unit,
     onTurnOff: () -> Unit,
 ) {
     var url by remember { mutableStateOf("") }
     var autoPaste by remember { mutableStateOf(CLIPBOARD_AUTOPASTE.getBoolean()) }
+    var mode by remember { mutableIntStateOf(BUBBLE_MODE.getInt()) }
+    val download = {
+        onDownload(url)
+        // On Video and Audio the window stays, so the field makes room for the next link.
+        if (mode != BUBBLE_MODE_ASK) url = ""
+    }
 
     // Opening the panel is the only moment the clipboard is legally readable -- since Android 10
     // an unfocused app gets null, and this window has just taken focus. The link is pasted, not
@@ -500,11 +476,8 @@ fun BubblePanel(
                                 keyboardType = KeyboardType.Uri,
                                 imeAction = ImeAction.Go,
                             ),
-                        keyboardActions = KeyboardActions(onGo = { onDownload(url) }),
-                        modifier =
-                            Modifier.fillMaxWidth().onFocusChanged {
-                                onInputFocus(it.isFocused)
-                            },
+                        keyboardActions = KeyboardActions(onGo = { if (url.isNotBlank()) download() }),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 // Only present when there is something to clear: a permanently visible X on an
@@ -546,7 +519,7 @@ fun BubblePanel(
                         .background(
                             if (url.isBlank()) tokens.surfaceHigh else scheme.primary
                         )
-                        .clickable(enabled = url.isNotBlank()) { onDownload(url) },
+                        .clickable(enabled = url.isNotBlank()) { download() },
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -557,6 +530,28 @@ fun BubblePanel(
                         modifier = Modifier.size(15.dp),
                     )
                 }
+            }
+
+            TrawlSegmented(
+                options =
+                    listOf(
+                        BUBBLE_MODE_ASK to stringResource(R.string.bubble_ask_first),
+                        BUBBLE_MODE_VIDEO to stringResource(R.string.video),
+                        BUBBLE_MODE_AUDIO to stringResource(R.string.audio),
+                    ),
+                selected = mode,
+                onSelect = {
+                    mode = it
+                    BUBBLE_MODE.updateInt(it)
+                },
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            notice?.let {
+                BubbleNoticeCard(
+                    notice = it,
+                    onDismiss = onNoticeDismiss,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                )
             }
 
             if (tasks.isEmpty()) {
@@ -688,6 +683,30 @@ fun BubblePanel(
     }
 }
 
+/** The window grows out of the bubble above it, and shrinks back into it. */
+@Composable
+internal fun GrowFromBubble(shown: Boolean, originX: Float, content: @Composable () -> Unit) {
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val grown by
+        animateFloatAsState(
+            targetValue = if (shown && entered) 1f else 0f,
+            // No overshoot: past full size its own window would cut the edges off.
+            animationSpec = spring(dampingRatio = 1f, stiffness = if (shown) 420f else 1100f),
+            label = "panelGrow",
+        )
+    Box(
+        Modifier.graphicsLayer {
+            transformOrigin = TransformOrigin(originX, 0f)
+            scaleX = 0.35f + 0.65f * grown
+            scaleY = 0.35f + 0.65f * grown
+            alpha = (grown * 1.8f).coerceAtMost(1f)
+        }
+    ) {
+        content()
+    }
+}
+
 /** `.btask` -- name, status, a 3dp progress hairline, and the verb that fits its state. */
 /**
  * One row, with the swipe that was missing.
@@ -745,7 +764,9 @@ private fun BubbleTaskRowContent(task: BubbleTask, onAction: (String, BubbleActi
     // moment they were. Opening it is the row's own tap, and forgetting it is the swipe.
     val control: Pair<ImageVector, BubbleAction>? =
         when (task.state) {
-            BubbleTaskState.ERROR -> Icons.Rounded.Refresh to BubbleAction.RETRY
+            BubbleTaskState.ERROR ->
+                if (task.pick) Icons.Outlined.Checklist to BubbleAction.PICK
+                else Icons.Rounded.Refresh to BubbleAction.RETRY
             BubbleTaskState.PAUSED -> Icons.Rounded.PlayArrow to BubbleAction.RESUME
             // Pausing something that has not started is a no-op dressed as a control; a queued
             // task's only meaningful verb is "drop it".
@@ -835,7 +856,7 @@ private fun BubbleTask.statusLine(): String =
     when (state) {
         BubbleTaskState.QUEUED -> stringResource(R.string.bubble_queued)
         BubbleTaskState.PAUSED -> stringResource(R.string.status_paused)
-        BubbleTaskState.ERROR -> stringResource(R.string.bubble_failed)
+        BubbleTaskState.ERROR -> reason.ifBlank { stringResource(R.string.bubble_failed) }
         BubbleTaskState.DONE -> stringResource(R.string.completed)
         BubbleTaskState.RUNNING -> {
             val pct = "${(progress.coerceIn(0f, 1f) * 100).roundToInt()}%"

@@ -5,6 +5,7 @@ package com.junkfood.seal.ui.bubble
 import androidx.compose.runtime.snapshotFlow
 import com.junkfood.seal.download.DownloaderV2
 import com.junkfood.seal.download.Task
+import com.junkfood.seal.util.shortReason
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -71,6 +72,12 @@ internal object BubbleFeed {
             detail = (ds as? Task.DownloadState.Running)?.progressText?.let(::detail).orEmpty(),
             // Only a finished file can be opened; the row uses this to decide if it is tappable.
             filePath = (ds as? Task.DownloadState.Completed)?.filePath,
+            reason =
+                (ds as? Task.DownloadState.Error)
+                    ?.let { shortReason(it.message) }
+                    ?.replaceFirstChar { it.uppercase() }
+                    .orEmpty(),
+            pick = (ds as? Task.DownloadState.Error)?.pick == true,
         )
     }
 

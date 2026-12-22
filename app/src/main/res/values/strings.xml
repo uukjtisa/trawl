@@ -863,6 +863,8 @@
     <string name="bubble_downloading">%1$d downloading</string>
     <string name="bubble_all_done">All done</string>
     <string name="bubble_empty">All hauled up.\nNothing left in the queue.</string>
+    <string name="bubble_ask_first">Ask first</string>
+    <string name="bubble_already_here">Already on this phone</string>
     <string name="bubble_queued">Queued</string>
     <string name="bubble_failed">Failed</string>
     <string name="bubble_hide">Hide bubble</string>
@@ -911,6 +913,12 @@
     <string name="direct_sites_desc">%1$d sites Trawl reads by itself, one switch each</string>
     <string name="direct_sites_info">Trawl reads these sites itself first. If that does not work, or the switch is off, yt-dlp takes over.</string>
     <string name="custom_number">Custom</string>
+    <string name="pick_items">Pick items</string>
+    <string name="post_only_pictures">this post only has pictures</string>
+    <plurals name="post_has_items">
+        <item quantity="one">this post has %1$d item, pick what to save</item>
+        <item quantity="other">this post has %1$d items, pick what to save</item>
+    </plurals>
     <string name="post_pick_title">Pick what to save</string>
     <string name="select_none">Select none</string>
     <string name="post_save_song">Also save the song</string>

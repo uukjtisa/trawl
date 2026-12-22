@@ -199,6 +199,9 @@ sealed interface UiAction {
 
     data object Retry : UiAction
 
+    /** Which items of a post to save, for a download that stopped to ask. */
+    data object PickItems : UiAction
+
     data class CopyErrorReport(val throwable: Throwable) : UiAction
 
     data object ShowDetails : UiAction
@@ -290,6 +293,7 @@ fun DownloadPageV2(
                     context.startActivity(Intent.createChooser(it, shareTitle))
                 }
             }
+            UiAction.PickItems -> {}
             UiAction.ShowDetails -> {
                 // Handled in NewHomePage - no action needed here
             }
