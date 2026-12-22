@@ -109,6 +109,18 @@ class PageWatchRulesTest {
     }
 
     @Test
+    fun `a new video on the same path is a new video`() {
+        assertFalse(PageWatchRules.sameVideo("https://a/watch?v=1", "https://a/watch?v=2"))
+        assertTrue(PageWatchRules.sameVideo("https://a/watch?v=1", "https://a/watch?v=1&t=30"))
+        assertTrue(PageWatchRules.sameVideo("https://a/clip/9", "https://a/clip/9?from=home"))
+        assertFalse(PageWatchRules.sameVideo("https://a/clip/9", "https://a/clip/10"))
+        assertTrue(PageWatchRules.isYouTubeVideo("https://m.youtube.com/watch?v=abc"))
+        assertTrue(PageWatchRules.isYouTubeVideo("https://youtu.be/abc"))
+        assertFalse("its front page", PageWatchRules.isYouTubeVideo("https://m.youtube.com/"))
+        assertFalse("a channel", PageWatchRules.isYouTubeVideo("https://www.youtube.com/@someone"))
+    }
+
+    @Test
     fun `a playlist still works after it is copied`() {
         val text = "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"a/sound.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\n../low.m3u8?t=1\nhttps://b/hi.m3u8\n"
         assertEquals(

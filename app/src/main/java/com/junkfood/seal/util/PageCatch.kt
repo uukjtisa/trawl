@@ -51,13 +51,13 @@ internal class PageCatch(private val scope: CoroutineScope) {
 
     /**
      * Another page: what the last one played is not on it. A site that only [rewrote] its own address
-     * is still on the same page unless the path changed, and its player will not ask again.
+     * is still on the same page unless the video changed, and its player will not ask again.
      */
     fun opened(url: String, rewrote: Boolean = false) {
         synchronized(this) {
             val now = url.substringBefore('#')
             if (now == page) return
-            val same = rewrote && now.substringBefore('?') == page.substringBefore('?')
+            val same = rewrote && PageWatchRules.sameVideo(page, now)
             page = now
             if (same) return
             asked.clear()
@@ -65,8 +65,10 @@ internal class PageCatch(private val scope: CoroutineScope) {
             player = null
             title = ""
             image = null
+            // Nothing its player asks for can be used, but the page itself is enough for yt-dlp.
+            if (PageWatchRules.isYouTubeVideo(now)) found += PageWatch.embedded(now, now)
         }
-        videos = emptyList()
+        show()
     }
 
     fun named(view: WebView) {
@@ -101,7 +103,7 @@ internal class PageCatch(private val scope: CoroutineScope) {
                 val media = asking.withPermit { runCatching { PageWatch.prove(hint) }.getOrNull() }
                 if (media != null) {
                     synchronized(this@PageCatch) {
-                        if (page.substringBefore('?') == from.substringBefore('?')) found += media
+                        if (PageWatchRules.sameVideo(page, from)) found += media
                     }
                     launch(Dispatchers.Main) { show() }
                 }
@@ -127,7 +129,8 @@ internal class PageCatch(private val scope: CoroutineScope) {
         videos =
             ordered.map {
                 val seconds = if (it == best && playing != null && playing.seconds > 0) playing.seconds else it.seconds
-                PageWatch.media(page, title, image, it, seconds)
+                val media = PageWatch.media(page, title, image, it, seconds)
+                if (it.url == page) media.copy(title = title) else media
             }
     }
 

@@ -55,6 +55,11 @@ Bilibili, SoundCloud, and the rest of a very long list. A resolver is only
 worth writing where yt-dlp's own extractor is unreliable on Android. A site yt-dlp handles well is
 not a gap.
 
+When yt-dlp fails too, Trawl opens the page in a browser nobody sees and takes the video its player
+asks for. If that fails, **Show me the page** on the card opens it for you: play the video, and Trawl
+offers it. Neither is a promise for a particular site. See
+[Any other page](RESOLVERS.md#any-other-page). YouTube is left to yt-dlp alone.
+
 Candidates being considered are in [ROADMAP.md](ROADMAP.md), all marked unprobed until someone
 runs a probe against them.
 

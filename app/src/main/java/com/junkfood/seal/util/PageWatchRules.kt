@@ -79,6 +79,24 @@ internal object PageWatchRules {
         return host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com")
     }
 
+    /** One video's own page there, which is all that yt-dlp needs. */
+    fun isYouTubeVideo(url: String): Boolean {
+        if (!isYouTubePage(url)) return false
+        val path = url.substringAfter("://").substringAfter('/', "")
+        return when {
+            url.substringAfter("://").startsWith("youtu.be/") -> path.isNotEmpty()
+            path.startsWith("watch") -> VIDEO_ID.containsMatchIn(path)
+            else -> path.startsWith("shorts/") || path.startsWith("live/")
+        }
+    }
+
+    private val VIDEO_ID = Regex("""[?&](v|id|video|vid|viewkey)=([^&#]+)""", RegexOption.IGNORE_CASE)
+
+    /** Whether a site that rewrote its address is still showing the same video. */
+    fun sameVideo(before: String, now: String): Boolean =
+        before.substringBefore('?') == now.substringBefore('?') &&
+            VIDEO_ID.find(before)?.groupValues?.get(2) == VIDEO_ID.find(now)?.groupValues?.get(2)
+
     /** Its player asks for scrambled pieces, so yt-dlp is the only way. Others are better read here. */
     fun isYouTube(url: String) = isEmbed(url) && "youtube" in url.substringBefore("/embed/")
 

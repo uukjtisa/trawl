@@ -95,7 +95,10 @@ fun ShowPage(url: String, onNavigateBack: () -> Unit, downloader: DownloaderV2 =
     var windowAt by remember { mutableLongStateOf(0L) }
 
     val download = { media: PageMedia ->
-        val link = PageWatch.keep(address, media)
+        // YouTube's own page goes to yt-dlp like any pasted link.
+        val link =
+            if (PageWatchRules.isYouTubePage(media.source) && !PageWatchRules.isYouTube(media.source)) media.source
+            else PageWatch.keep(address, media)
         // The one that failed is what this page was opened for; this takes its place.
         downloader.getTaskStateMap().toMap().forEach { (task, state) ->
             if (task.url == url && state.downloadState is Task.DownloadState.Error) downloader.remove(task)
