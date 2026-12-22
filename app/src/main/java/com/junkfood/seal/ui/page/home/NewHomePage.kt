@@ -1235,6 +1235,9 @@ fun NewHomePage(
                         text = stringResource(R.string.reddot_text),
                         action = stringResource(R.string.reddot_action),
                         onAction = { uriHandler.openUri(REDDOT_URL) },
+                        also = stringResource(R.string.peek_text),
+                        alsoAction = stringResource(R.string.peek_action),
+                        onAlso = { uriHandler.openUri(PEEK_URL) },
                         dismiss = stringResource(R.string.dont_show_again),
                         onDismiss = {
                             HIDE_REDDOT_CARD.updateBoolean(true)
@@ -1443,6 +1446,7 @@ fun NewHomePage(
 }
 
 private const val REDDOT_URL = "https://github.com/uukjtisa/reddot#installing-it"
+private const val PEEK_URL = "https://github.com/uukjtisa/peek"
 
 /**
  * What sits behind a Recent card mid-swipe.

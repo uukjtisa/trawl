@@ -91,6 +91,7 @@ fun AboutPage(
                 listOf(
                     AboutLink("Filet", stringResource(R.string.about_filet), "$PROFILE/filet"),
                     AboutLink("RedDot", stringResource(R.string.about_reddot), "$PROFILE/reddot"),
+                    AboutLink("Peek", stringResource(R.string.about_peek), "$PROFILE/peek"),
                 ),
             // The two apps Trawl is built from come first, always. The full list, with links, is
             // the Credits page below.

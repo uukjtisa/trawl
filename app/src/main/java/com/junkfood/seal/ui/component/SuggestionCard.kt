@@ -14,6 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,10 @@ fun SuggestionCard(
     modifier: Modifier = Modifier,
     text: String? = null,
     steps: List<String> = emptyList(),
+    /** A second way to the same thing, quieter than the first: one line and a link. */
+    also: String? = null,
+    alsoAction: String = "",
+    onAlso: () -> Unit = {},
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -64,6 +69,17 @@ fun SuggestionCard(
             }
             steps.forEachIndexed { i, step ->
                 Text(text = "${i + 1}. $step", style = MaterialTheme.typography.bodyMedium)
+            }
+            also?.let {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = onAlso) { Text(alsoAction) }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
