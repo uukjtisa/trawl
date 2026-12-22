@@ -187,6 +187,9 @@ const val BUBBLE_MODE = "bubble_mode"
 const val BUBBLE_MODE_ASK = 0
 const val BUBBLE_MODE_VIDEO = 1
 const val BUBBLE_MODE_AUDIO = 2
+// The floating window's size in dp once somebody has dragged it. 0: the size it comes with.
+const val BUBBLE_PANEL_W = "bubble_panel_w"
+const val BUBBLE_PANEL_H = "bubble_panel_h"
 // Whether "Delete" also removes the downloaded file. Default ON: leaving the file behind while
 // removing its only listing is how storage fills with things the app can no longer show you.
 const val DELETE_FILE_WITH_ENTRY = "delete_file_with_entry"
@@ -448,6 +451,8 @@ private val IntPreferenceDefaults =
         MAX_CONCURRENT_DOWNLOADS to 3,
         AUTO_RETRIES to 3,
         BUBBLE_MODE to BUBBLE_MODE_ASK,
+        BUBBLE_PANEL_W to 0,
+        BUBBLE_PANEL_H to 0,
         AUDIO_BITRATE to DEFAULT_AUDIO_BITRATE,
         ARIA2C_CONNECTIONS to ARIA2C_DEFAULT_CONNECTIONS,
     )

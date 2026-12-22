@@ -33,4 +33,12 @@ class PanelPlaceTest {
     fun `too tall for its room, it still stays on the screen`() {
         for (top in listOf(24, 400, 724)) assertTrue(at(top).y(600) in 24..200)
     }
+
+    @Test
+    fun `a dragged edge stops at its limits, and at the room there is`() {
+        assertEquals(350, resized(300, 50, 260, 400))
+        assertEquals(260, resized(300, -200, 260, 400))
+        assertEquals(400, resized(300, 900, 260, 400))
+        assertEquals("less room than the least", 200, resized(300, 0, 260, 200))
+    }
 }

@@ -29,3 +29,7 @@ internal data class PanelPlace(
             .coerceAtMost(bottom - height)
             .coerceAtLeast(top)
 }
+
+/** A dragged edge: never smaller than [least], unless there is not even room for that. */
+internal fun resized(start: Int, drag: Int, least: Int, most: Int): Int =
+    (start + drag).coerceIn(minOf(least, most), most)

@@ -863,6 +863,7 @@
     <string name="bubble_downloading">%1$d downloading</string>
     <string name="bubble_all_done">All done</string>
     <string name="bubble_empty">All hauled up.\nNothing left in the queue.</string>
+    <string name="bubble_resize">Drag to resize</string>
     <string name="bubble_ask_first">Ask first</string>
     <string name="bubble_already_here">Already on this phone</string>
     <string name="bubble_queued">Queued</string>

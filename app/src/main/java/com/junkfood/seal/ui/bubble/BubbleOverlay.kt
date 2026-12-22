@@ -122,6 +122,9 @@ private const val MAX_RINGS = 4
 /** Panel width from the contract (`.bpanel{width:300px}`), needed by the service to place it. */
 const val BUBBLE_PANEL_WIDTH_DP = 300
 
+/** Room along the window's free edge for the corner that resizes it. */
+private const val GRIP_STRIP_DP = 14
+
 /** The bubble's own diameter, likewise needed for placement maths. */
 const val BUBBLE_SIZE_DP = 60
 
@@ -158,6 +161,9 @@ class BubbleUi {
     /** Counts finished downloads, and each one makes the bubble hop. */
     var cheers by mutableIntStateOf(0)
     var notice by mutableStateOf<BubbleNotice?>(null)
+
+    /** Somebody chose the window's size, so it fills its window instead of the other way round. */
+    var sized by mutableStateOf(false)
 }
 
 // ── the bubble ───────────────────────────────────────────────────────────────────────────────
@@ -358,6 +364,10 @@ fun BubblePanel(
     onDownload: (String) -> Unit,
     onReadClipboard: () -> String,
     listMaxDp: Int,
+    sized: Boolean,
+    gripLeft: Boolean,
+    gripTop: Boolean,
+    resize: PanelResize,
     onInputFocus: (Boolean) -> Unit,
     notice: BubbleNotice?,
     onNoticeDismiss: () -> Unit,
@@ -391,13 +401,21 @@ fun BubblePanel(
         val scheme = MaterialTheme.colorScheme
         // Not `finished`, which is DONE alone -- a failed download is not still downloading.
         val live = tasks.filterNot { it.settled }
-        Column(
+        Box(
             modifier =
-                Modifier.width(BUBBLE_PANEL_WIDTH_DP.dp)
+                (if (sized) Modifier.fillMaxSize() else Modifier.width(BUBBLE_PANEL_WIDTH_DP.dp))
                     .clip(RoundedCornerShape(22.dp))
                     .background(scheme.surfaceContainer)
                     .border(1.dp, tokens.glassLine, RoundedCornerShape(22.dp))
-                    .padding(13.dp)
+        ) {
+        Column(
+            modifier =
+                Modifier.padding(13.dp)
+                    // A strip of its own for the corner to be dragged by, clear of every button.
+                    .padding(
+                        top = if (gripTop) GRIP_STRIP_DP.dp else 0.dp,
+                        bottom = if (gripTop) 0.dp else GRIP_STRIP_DP.dp,
+                    )
         ) {
             // .bh
             Row(
@@ -561,9 +579,13 @@ fun BubblePanel(
             if (tasks.isEmpty()) {
                 // .bempty
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 12.dp),
+                    modifier =
+                        Modifier.fillMaxWidth()
+                            .then(if (sized) Modifier.weight(1f) else Modifier)
+                            .padding(top = 14.dp, bottom = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement =
+                        Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_fish),
@@ -590,7 +612,7 @@ fun BubblePanel(
                 // only rows that could be tapped were the ones still running.
                 Column(
                     modifier =
-                        Modifier.heightIn(max = listMaxDp.dp)
+                        (if (sized) Modifier.weight(1f) else Modifier.heightIn(max = listMaxDp.dp))
                             .verticalScroll(rememberScrollState())
                 ) {
                     tasks.forEach { task -> BubbleTaskRow(task, onAction) }
@@ -683,6 +705,17 @@ fun BubblePanel(
                     modifier = Modifier.weight(1f),
                 )
             }
+        }
+        PanelGrip(
+            atLeft = gripLeft,
+            atTop = gripTop,
+            resize = resize,
+            modifier =
+                Modifier.align(
+                    if (gripTop) (if (gripLeft) Alignment.TopStart else Alignment.TopEnd)
+                    else (if (gripLeft) Alignment.BottomStart else Alignment.BottomEnd)
+                ),
+        )
         }
     }
 }

@@ -71,6 +71,9 @@ import com.junkfood.seal.download.Task
 import com.junkfood.seal.util.BUBBLE_MODE
 import com.junkfood.seal.util.BUBBLE_MODE_AUDIO
 import com.junkfood.seal.util.BUBBLE_MODE_VIDEO
+import com.junkfood.seal.util.BUBBLE_PANEL_H
+import com.junkfood.seal.util.BUBBLE_PANEL_W
+import com.junkfood.seal.util.PreferenceUtil.updateInt
 import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.Duplicates
 import com.junkfood.seal.util.PreferenceUtil.getInt
@@ -438,19 +441,29 @@ class BubbleService :
                     softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 gravity = Gravity.TOP or Gravity.START
                 // Under or over the bubble, or beside it when the screen is lying down.
-                val beside = dp(BUBBLE_WINDOW_DP)
-                val centre = edge(left).toInt() + beside / 2
-                x =
-                    (if (!wide) centre - dp(BUBBLE_PANEL_WIDTH_DP) / 2
-                        else if (left) edge(true).toInt() + beside
-                        else edge(false).toInt() - dp(BUBBLE_PANEL_WIDTH_DP))
-                        .coerceIn(dp(10), (screenW - dp(BUBBLE_PANEL_WIDTH_DP + 10)).coerceAtLeast(dp(10)))
-                y = place.y(dp(PANEL_REST_DP))
+                panelX = { width ->
+                    val beside = dp(BUBBLE_WINDOW_DP)
+                    if (!wide) (if (left) dp(10) else screenW - dp(10) - width)
+                    else if (left) edge(true).toInt() + beside
+                    else edge(false).toInt() - width
+                }
+                panelRoom = if (wide) screenH - dp(8) - topmost().toInt() else place.room
+                val savedW = BUBBLE_PANEL_W.getInt()
+                val savedH = BUBBLE_PANEL_H.getInt()
+                ui.sized = savedW > 0 && savedH > 0
+                if (ui.sized) {
+                    // Saved on another screen, or with the bubble somewhere roomier.
+                    width = resized(dp(savedW), 0, dp(PANEL_LEAST_W_DP), widestPanel())
+                    height = resized(dp(savedH), 0, dp(PANEL_LEAST_H_DP), panelRoom)
+                }
+                x = panelX(if (ui.sized) width else dp(BUBBLE_PANEL_WIDTH_DP))
+                y = place.y(if (ui.sized) height else dp(PANEL_REST_DP))
             }
         val shown = mutableStateOf(true)
         panelShown = shown
         val originInPanel =
-            ((edge(left) + dp(BUBBLE_WINDOW_DP) / 2f - panelParams.x) / dp(BUBBLE_PANEL_WIDTH_DP))
+            ((edge(left) + dp(BUBBLE_WINDOW_DP) / 2f - panelParams.x) /
+                    (if (ui.sized) panelParams.width else dp(BUBBLE_PANEL_WIDTH_DP)))
                 .coerceIn(0f, 1f)
         val view =
             compose {
@@ -460,6 +473,10 @@ class BubbleService :
                         else
                             ((place.room / resources.displayMetrics.density).toInt() - PANEL_REST_DP)
                                 .coerceIn(PANEL_LIST_MIN_DP, PANEL_LIST_DP),
+                    sized = ui.sized,
+                    gripLeft = !left,
+                    gripTop = place.above && !wide,
+                    resize = resizer(fromLeft = !left, fromTop = place.above && !wide),
                     onInputFocus = {
                         typing = it
                         placePanel()
@@ -522,13 +539,70 @@ class BubbleService :
 
     private var panelShown: MutableState<Boolean>? = null
     private var panelY: (Int) -> Int = { 0 }
+    private var panelX: (Int) -> Int = { 0 }
+
+    /** The tallest it may get where it is now. */
+    private var panelRoom = 0
+
+    private fun widestPanel() = screenW - dp(if (screenW > screenH) 20 + BUBBLE_WINDOW_DP else 20)
+
+    /** The corner away from the bubble moves; the edges beside the bubble stay where they are. */
+    private fun resizer(fromLeft: Boolean, fromTop: Boolean) =
+        object : PanelResize {
+            private var startW = 0
+            private var startH = 0
+            private var moved = false
+
+            override fun start() {
+                val view = panelView ?: return
+                startW = view.width
+                startH = view.height
+                moved = false
+            }
+
+            override fun by(dx: Float, dy: Float) {
+                val view = panelView ?: return
+                if (startW == 0 || !moved && hypot(dx, dy) < dp(6)) return
+                moved = true
+                val w = (if (fromLeft) -dx else dx).roundToInt()
+                val h = (if (fromTop) -dy else dy).roundToInt()
+                panelParams.width = resized(startW, w, dp(PANEL_LEAST_W_DP), widestPanel())
+                panelParams.height = resized(startH, h, dp(PANEL_LEAST_H_DP), panelRoom)
+                ui.sized = true
+                panelParams.x = panelX(panelParams.width)
+                panelParams.y =
+                    panelY(panelParams.height).let { if (typing) minOf(it, dp(TYPING_Y_DP)) else it }
+                // Place and size in one call, or the still edges would shake.
+                runCatching { windowManager?.updateViewLayout(view, panelParams) }
+            }
+
+            override fun end() {
+                if (!moved) return
+                val density = resources.displayMetrics.density
+                BUBBLE_PANEL_W.updateInt((panelParams.width / density).roundToInt())
+                BUBBLE_PANEL_H.updateInt((panelParams.height / density).roundToInt())
+            }
+
+            override fun reset() {
+                val view = panelView ?: return
+                BUBBLE_PANEL_W.updateInt(0)
+                BUBBLE_PANEL_H.updateInt(0)
+                ui.sized = false
+                panelParams.width = WindowManager.LayoutParams.WRAP_CONTENT
+                panelParams.height = WindowManager.LayoutParams.WRAP_CONTENT
+                panelParams.x = panelX(dp(BUBBLE_PANEL_WIDTH_DP))
+                runCatching { windowManager?.updateViewLayout(view, panelParams) }
+            }
+        }
 
     /** The field has the keyboard, which would cover a window opened low on the screen. */
     private var typing = false
 
     private fun placePanel() {
         val view = panelView?.takeIf { it.height > 0 } ?: return
-        val y = panelY(view.height).let { if (typing) minOf(it, dp(TYPING_Y_DP)) else it }
+        // A chosen size is known before it is drawn; going by what is drawn would trail behind.
+        val height = panelParams.height.takeIf { it > 0 } ?: view.height
+        val y = panelY(height).let { if (typing) minOf(it, dp(TYPING_Y_DP)) else it }
         if (y == panelParams.y) return
         panelParams.y = y
         runCatching { windowManager?.updateViewLayout(view, panelParams) }
@@ -774,9 +848,13 @@ class BubbleService :
         private const val FASTEST_DP = 4200
 
         /** The window's height without its list, the list's most, and the least worth scrolling. */
-        private const val PANEL_REST_DP = 300
+        private const val PANEL_REST_DP = 314
         private const val PANEL_LIST_DP = 208
         private const val PANEL_LIST_MIN_DP = 72
+
+        /** The smallest it can be dragged to with every button still on it. */
+        private const val PANEL_LEAST_W_DP = 260
+        private const val PANEL_LEAST_H_DP = 340
 
         /** High enough that the field stays clear of any keyboard. */
         private const val TYPING_Y_DP = 96
