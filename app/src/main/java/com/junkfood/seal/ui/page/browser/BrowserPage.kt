@@ -2,46 +2,32 @@ package com.junkfood.seal.ui.page.browser
 
 // NEW FILE (Trawl project, 2026-12-23). Not inherited from upstream.
 
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.BorderStroke
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -62,7 +48,6 @@ import androidx.compose.material.icons.outlined.RemoveModerator
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -86,19 +71,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
@@ -124,7 +106,6 @@ import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.PageMedia
 import com.junkfood.seal.util.PageWatch
 import com.junkfood.seal.util.PageWatchRules
-import com.junkfood.seal.util.ShieldLevel
 import com.junkfood.seal.util.ShieldRules
 import com.junkfood.seal.util.makeToast
 import kotlinx.coroutines.launch
@@ -149,7 +130,7 @@ fun BrowserPage(
     var arrived by rememberSaveable { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var finding by remember { mutableStateOf(false) }
-    var panel by remember { mutableStateOf(false) }
+    val pull = rememberRedDotPull()
 
     LaunchedEffect(url) {
         BrowserTabs.restore()
@@ -158,7 +139,7 @@ fun BrowserPage(
         arrived = true
     }
     DisposableEffect(Unit) {
-        RedDotHost.onClosePanel = { panel = false }
+        RedDotHost.onClosePanel = { pull.go(false) }
         onDispose {
             RedDotHost.onClosePanel = null
             RedDotHost.panelHidden()
@@ -167,9 +148,9 @@ fun BrowserPage(
     val tab = BrowserTabs.current
     LaunchedEffect(tab) {
         finding = false
-        panel = false
+        pull.go(false)
     }
-    LaunchedEffect(panel) { if (!panel) RedDotHost.panelHidden() }
+    LaunchedEffect(pull.open) { if (!pull.open) RedDotHost.panelHidden() }
 
     val download = { media: PageMedia ->
         val page = tab?.url.orEmpty()
@@ -189,7 +170,7 @@ fun BrowserPage(
 
     BackHandler {
         when {
-            panel -> panel = false
+            pull.open -> pull.go(false)
             finding -> finding = false
             tab?.back() == true -> Unit
             else -> onNavigateBack()
@@ -199,7 +180,9 @@ fun BrowserPage(
     // A Surface, not a painted Box: it also sets the colour that text and icons on it take.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         Box(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+            // The page ends where RedDot's bar begins, or where the keyboard does when that is higher.
+            val bar = WindowInsets(bottom = if (tab?.web != null) pull.rest else 0)
+            Column(Modifier.fillMaxSize().statusBarsPadding().windowInsetsPadding(WindowInsets.ime.union(bar))) {
                 HeaderBar(
                     tab = tab,
                     onClose = onNavigateBack,
@@ -225,18 +208,8 @@ fun BrowserPage(
                 ) {
                     if (tab?.web != null) PageView(tab) else if (tab != null) StartPage { tab.go(it) }
                 }
-                if (tab?.web != null) {
-                    RedDotBar(tab, onOpen = { panel = true }, onDownload = download)
-                }
             }
-            AnimatedVisibility(
-                visible = panel && tab?.web != null,
-                enter = slideInVertically(tween(260)) { it } + fadeIn(tween(120)),
-                exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
-                modifier = Modifier.align(Alignment.BottomCenter),
-            ) {
-                tab?.let { RedDotPanel(it) }
-            }
+            if (tab?.web != null) RedDotSheet(tab, pull, download)
         }
     }
 
@@ -285,12 +258,13 @@ private fun HeaderBar(
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
+        // As low as fingers allow: what it leaves goes to the page.
+        modifier = Modifier.fillMaxWidth().height(44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onClose) { Icon(Icons.Outlined.Close, stringResource(R.string.close)) }
         Row(
-            modifier = Modifier.weight(1f).height(44.dp).clip(TrawlShape.UrlBar).background(scheme.surfaceContainer),
+            modifier = Modifier.weight(1f).height(36.dp).clip(TrawlShape.UrlBar).background(scheme.surfaceContainer),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val open = tab?.web != null
@@ -342,7 +316,7 @@ private fun AddressField(tab: BrowserTab?, modifier: Modifier) {
         value = if (typing) text else TextFieldValue(shown),
         onValueChange = { if (typing) text = it },
         singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = scheme.onSurface),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
         cursorBrush = SolidColor(scheme.primary),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
         keyboardActions =
@@ -364,7 +338,7 @@ private fun AddressField(tab: BrowserTab?, modifier: Modifier) {
             if (if (typing) text.text.isEmpty() else shown.isEmpty()) {
                 Text(
                     stringResource(R.string.browser_address_hint),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -588,107 +562,6 @@ internal fun SiteLetter(url: String, size: androidx.compose.ui.unit.Dp) {
         contentAlignment = Alignment.Center,
     ) {
         Text(ShieldRules.site(url).take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
-    }
-}
-
-// -------------------------------------------------------------------- RedDot
-
-/**
- * The panel folded up: what is on the page, and the quickest way to have it. It wears RedDot's own
- * colours and shape, not the theme's, so that opening it is one thing growing and not another arriving.
- */
-@Composable
-private fun RedDotBar(tab: BrowserTab, onOpen: () -> Unit, onDownload: (PageMedia) -> Unit) {
-    val videos = tab.catch?.videos.orEmpty()
-    val video = videos.firstOrNull()
-    val recording = RedDotHost.recording[tab.id]
-    val ink = colorResource(R.color.reddot_ink)
-    val words = colorResource(R.color.reddot_text)
-    Surface(
-        color = ink,
-        contentColor = words,
-        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-        border = BorderStroke(1.dp, colorResource(R.color.reddot_line)),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().navigationBarsPadding().padding(end = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                Modifier.weight(1f).clickable(enabled = RedDotHost.works, onClick = onOpen).padding(start = 16.dp, top = 12.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                RedDotMark(live = recording != null)
-                Column {
-                    Text(
-                        text =
-                            when {
-                                recording != null -> stringResource(R.string.reddot_recording, recording)
-                                video != null -> video.title.ifBlank { tab.title }
-                                else -> stringResource(R.string.reddot_trawl)
-                            },
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text =
-                            when {
-                                recording != null -> stringResource(R.string.reddot_open_controls)
-                                video == null -> stringResource(R.string.page_press_play)
-                                videos.size > 1 -> stringResource(R.string.reddot_found_several, videos.size)
-                                else -> video.factLine()
-                            },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (recording != null) colorResource(R.color.reddot_tick) else colorResource(R.color.reddot_note),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (video != null && recording == null)
-                Button(
-                    onClick = { onDownload(video) },
-                    shape = MaterialTheme.shapes.small,
-                    colors = ButtonDefaults.buttonColors(containerColor = words, contentColor = ink),
-                ) {
-                    Text(stringResource(R.string.download))
-                }
-        }
-    }
-}
-
-@Composable
-private fun RedDotMark(live: Boolean) {
-    val pulse by
-        rememberInfiniteTransition(label = "dot")
-            .animateFloat(1f, 0.35f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "dot")
-    val red = colorResource(R.color.reddot_red)
-    Box(Modifier.size(20.dp).background(red.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(12.dp).alpha(if (live) pulse else 1f).background(red, CircleShape))
-    }
-}
-
-@Composable
-private fun RedDotPanel(tab: BrowserTab) {
-    val share = 0.78f
-    Box(
-        Modifier.fillMaxWidth().fillMaxHeight(share).onGloballyPositioned { RedDotHost.panelTop = it.boundsInRoot().top }
-    ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { context ->
-                WebView(context).apply {
-                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    val dm = context.resources.displayMetrics
-                    RedDotHost.panel(this, tab.id, (dm.widthPixels / dm.density).toInt(), (dm.heightPixels * share / dm.density).toInt())
-                }
-            },
-            onRelease = { it.destroy() },
-        )
     }
 }
 

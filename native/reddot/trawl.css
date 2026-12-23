@@ -22,3 +22,12 @@ html, body { background: transparent !important; }
 #mini .ln { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; display: flex; align-items: flex-end; touch-action: none; }
 #mini .ln::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, .3); }
 #mini .ln i { position: relative; display: block; height: 4px; background: var(--c-accent); }
+/* The panel comes up from below, so what is in it follows the same way, one after another. RedDot's own
+   Appearance settings still turn this down or off (motion-reduced, motion-off). */
+html:not(.motion-off):not(.motion-reduced) .card { animation: trawlIn 460ms cubic-bezier(.2, .9, .25, 1) both; animation-delay: calc(40ms + var(--i, 0) * 60ms); }
+@keyframes trawlIn { from { opacity: 0; transform: translateY(34px) scale(.96); } }
+html:not(.motion-off) .cb { transition: grid-template-rows 340ms cubic-bezier(.2, .9, .25, 1); }
+.btn, .gbtn, .icon, .ctlbtn { transition: transform 160ms cubic-bezier(.2, .8, .2, 1), background var(--m-fast), border-color var(--m-fast); }
+.btn:active, .gbtn:active { transform: scale(.94); }
+.icon:active, .ctlbtn:active { transform: scale(.86); }
+.card-head:active { background: var(--c-button); }

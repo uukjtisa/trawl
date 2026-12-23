@@ -14,7 +14,10 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.junkfood.seal.App
 import com.junkfood.seal.BuildConfig
 import com.junkfood.seal.util.JsonWalk
@@ -67,6 +70,9 @@ object RedDotHost {
 
     /** Pages RedDot asked to be let into: the host it talks to, and the page to name there. */
     @Volatile private var referrers: List<Pair<List<String>, String>> = emptyList()
+
+    /** The panel has drawn itself. */
+    var panelUp by mutableStateOf(false)
 
     /** The panel asked to be closed from inside. */
     var onClosePanel: (() -> Unit)? = null
@@ -121,6 +127,7 @@ object RedDotHost {
     /** The dock for [tab], sized by whoever shows it. */
     fun panel(view: WebView, tab: Int, width: Int, height: Int) {
         start()
+        panelUp = false
         own(view)
         view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         view.loadUrl("$ORIGIN/dock/dock.html?tab=$tab&vw=$width&vh=$height&vvh=$height&fs=0")
@@ -382,7 +389,10 @@ object RedDotHost {
                 onClosePanel?.invoke()
                 fine(JsonNull)
             }
-            "panelReady" -> fine(JsonNull)
+            "panelReady" -> {
+                panelUp = true
+                fine(JsonNull)
+            }
             // The mini player's window, from the panel's own measure to shares of the page behind it.
             "pageShare" -> {
                 val r = args.getOrNull(0)
