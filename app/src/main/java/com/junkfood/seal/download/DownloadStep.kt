@@ -90,14 +90,28 @@ internal object DownloadSteps {
             .orEmpty().replace(Regex("""^\[[\w:.]+]\s*(\S+:\s)?"""), "").take(MOST_WORDS)
 
     fun methodOf(steps: List<DownloadStep>): DownloadMethod? {
-        val last = steps.lastOrNull { it.id !in LATER && (it.at == DownloadStep.At.NOW || it.at == DownloadStep.At.OK) }
-            ?: steps.lastOrNull { it.id !in LATER && it.at == DownloadStep.At.BAD }
+        // Checking is done for whichever method found it, so it names none.
+        val ways = steps.filter { it.id !in LATER && it.id != DownloadStep.Id.CHECK }
+        val last = ways.lastOrNull { it.at == DownloadStep.At.NOW || it.at == DownloadStep.At.OK }
+            ?: ways.lastOrNull { it.at == DownloadStep.At.BAD }
         return when (last?.id) {
             null -> null
             DownloadStep.Id.DIRECT -> DownloadMethod.DIRECT
             DownloadStep.Id.YT_DLP -> DownloadMethod.YT_DLP
             else -> DownloadMethod.REDDOT
         }
+    }
+
+    /**
+     * The size in yt-dlp's progress line, in bytes, and whether it is a guess ("of ~ 384.94MiB"): a
+     * playlist doesn't say how big it is, so yt-dlp works it out from the pieces so far.
+     */
+    fun sizeIn(line: String): Pair<Double, Boolean>? {
+        val m = Regex("""of\s+(~?)\s*([\d.]+)\s*([KMGT]?)i?B""").find(line) ?: return null
+        val (guess, number, unit) = m.destructured
+        val times = listOf("", "K", "M", "G", "T").indexOf(unit)
+        val bytes = (number.toDoubleOrNull() ?: return null) * Math.pow(1024.0, times.toDouble())
+        return bytes to guess.isNotEmpty()
     }
 
     private val LATER = setOf(DownloadStep.Id.DOWNLOAD, DownloadStep.Id.JOIN, DownloadStep.Id.SAVE)

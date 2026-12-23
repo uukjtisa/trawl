@@ -271,7 +271,8 @@ class BrowserTab(val id: Int) {
             CookieManager.getInstance().setAcceptCookie(true)
             guard = PageShield.Guard(this).apply { attach() }
             catch = PageCatch(scope).also { it.listenTo(this) }
-            RedDotHost.attach(this, id)
+            // Named in full: in here a bare `id` is the view's own, and every page would answer for tab -1.
+            RedDotHost.attach(this, this@BrowserTab.id)
             webViewClient = Pages()
             webChromeClient = Chrome()
         }

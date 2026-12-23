@@ -2,6 +2,10 @@ package com.junkfood.seal.ui.page.browser
 
 // NEW FILE (Trawl project, 2026-12-23). Not inherited from upstream.
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
@@ -589,13 +593,23 @@ internal fun SiteLetter(url: String, size: androidx.compose.ui.unit.Dp) {
 
 // -------------------------------------------------------------------- RedDot
 
-/** The panel folded up: what is on the page, and the quickest way to have it. */
+/**
+ * The panel folded up: what is on the page, and the quickest way to have it. It wears RedDot's own
+ * colours and shape, not the theme's, so that opening it is one thing growing and not another arriving.
+ */
 @Composable
 private fun RedDotBar(tab: BrowserTab, onOpen: () -> Unit, onDownload: (PageMedia) -> Unit) {
     val videos = tab.catch?.videos.orEmpty()
     val video = videos.firstOrNull()
     val recording = RedDotHost.recording[tab.id]
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    val ink = colorResource(R.color.reddot_ink)
+    val words = colorResource(R.color.reddot_text)
+    Surface(
+        color = ink,
+        contentColor = words,
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        border = BorderStroke(1.dp, colorResource(R.color.reddot_line)),
+    ) {
         Row(
             Modifier.fillMaxWidth().navigationBarsPadding().padding(end = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -616,6 +630,7 @@ private fun RedDotBar(tab: BrowserTab, onOpen: () -> Unit, onDownload: (PageMedi
                                 else -> stringResource(R.string.reddot_trawl)
                             },
                         style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -628,13 +643,20 @@ private fun RedDotBar(tab: BrowserTab, onOpen: () -> Unit, onDownload: (PageMedi
                                 else -> video.factLine()
                             },
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (recording != null) colorResource(R.color.reddot_tick) else colorResource(R.color.reddot_note),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-            if (video != null && recording == null) Button(onClick = { onDownload(video) }) { Text(stringResource(R.string.download)) }
+            if (video != null && recording == null)
+                Button(
+                    onClick = { onDownload(video) },
+                    shape = MaterialTheme.shapes.small,
+                    colors = ButtonDefaults.buttonColors(containerColor = words, contentColor = ink),
+                ) {
+                    Text(stringResource(R.string.download))
+                }
         }
     }
 }

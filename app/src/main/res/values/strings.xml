@@ -1083,6 +1083,7 @@
     <string name="step_found">Found a video playing</string>
     <string name="step_check">Checking it is the right one</string>
     <string name="step_catch">Taken from the page with RedDot</string>
+    <string name="size_about">about %1$s</string>
     <string name="step_join">Joining picture and sound</string>
     <string name="step_save">Saving</string>
     <string name="step_not_needed">not needed</string>

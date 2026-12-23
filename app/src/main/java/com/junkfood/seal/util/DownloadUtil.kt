@@ -375,6 +375,8 @@ object DownloadUtil {
         val page = if (tweet == null && tok == null) resolvePage(url) else null
         val siteSaid =
             PageHttp.lastFailure.get()?.takeIf { tweet == null && tok == null && page == null }
+        // Picked by a person in Trawl's browser: no page was opened for it here, so nothing said so yet.
+        if (page != null && PageWatch.isOurs(page.id)) StepLog.caught()
         // Our own route already asked the server for the file and got its size. Starting yt-dlp to
         // look at the same file took 10 to 17 seconds on a phone, and was one more thing to fail.
         if (!needsFormats && playlistIndex == null) {
@@ -437,7 +439,8 @@ object DownloadUtil {
                     addOption("--socket-timeout", "15")
                 }
             ResolveTrace.step(url, TRACE_YT_DLP, ResolveTrace.Outcome.TRYING)
-            StepLog.on(Id.YT_DLP)
+            // A playlist one of Trawl's own ways found is only looked over here, so it stays theirs.
+            StepLog.on(if (tweet == null && tok == null && page == null) Id.YT_DLP else Id.CHECK)
             val info =
                 getVideoInfo(request, taskKey)
                     .recoverCatching { e ->

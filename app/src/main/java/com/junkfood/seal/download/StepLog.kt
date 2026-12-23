@@ -35,6 +35,13 @@ object StepLog {
     fun on(id: Id, name: String = "", task: String? = this.task) =
         change(task) { DownloadSteps.on(it, id, name, now()) }
 
+    /** The video came from a page a person had open. A page Trawl opened itself has its own steps. */
+    fun caught(task: String? = this.task) =
+        change(task) { list ->
+            if (list.any { it.id == Id.OPEN_PAGE || it.id == Id.CATCH }) list
+            else DownloadSteps.ended(DownloadSteps.on(list, Id.CATCH, "", now()), now())
+        }
+
     fun ended(note: String = "", task: String? = this.task) =
         change(task) { DownloadSteps.ended(it, now(), note) }
 

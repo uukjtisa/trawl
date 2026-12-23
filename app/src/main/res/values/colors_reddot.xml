@@ -3,6 +3,9 @@
 <resources>
     <color name="reddot_red">#E5484D</color>
     <color name="reddot_ink">#15171C</color>
+    <color name="reddot_text">#E9EBEF</color>
+    <color name="reddot_note">#9AA3B1</color>
+    <color name="reddot_line">#2B303A</color>
     <color name="reddot_deep">#3A161B</color>
     <color name="reddot_menu">#262A32</color>
     <color name="reddot_dim">#A9B1BD</color>

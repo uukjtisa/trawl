@@ -56,6 +56,36 @@ class DownloadStepsTest {
         assertEquals(DownloadMethod.REDDOT, DownloadSteps.methodOf(s))
     }
 
+    @Test fun `a video picked in the browser is RedDot's, whoever reads its playlist`() {
+        StepLog.during("t") {
+            StepLog.caught()
+            StepLog.on(Id.CHECK)
+            StepLog.on(Id.DOWNLOAD)
+        }
+        assertEquals(listOf("CATCH OK", "CHECK OK", "DOWNLOAD NOW"), StepLog.of("t").said())
+        assertEquals(DownloadMethod.REDDOT, DownloadSteps.methodOf(StepLog.of("t")))
+    }
+
+    @Test fun `a page Trawl opened itself is not said to be picked by hand`() {
+        StepLog.during("t") {
+            StepLog.on(Id.OPEN_PAGE)
+            StepLog.on(Id.FOUND)
+            StepLog.caught()
+        }
+        assertEquals(listOf("OPEN_PAGE OK", "FOUND NOW"), StepLog.of("t").said())
+    }
+
+    @Test fun `checking what a site's own route found leaves it Trawl Direct`() {
+        val s = DownloadSteps.on(DownloadSteps.on(emptyList(), Id.DIRECT, "", 0), Id.CHECK, "", 1)
+        assertEquals(DownloadMethod.DIRECT, DownloadSteps.methodOf(s))
+    }
+
+    @Test fun `a playlist's size is a guess and a file's is not`() {
+        assertEquals(384.94 * 1024 * 1024 to true, DownloadSteps.sizeIn("[download] 37.0% of ~ 384.94MiB at 2.33MiB/s ETA 01:45 (frag 40/108)"))
+        assertEquals(10.0 * 1024 * 1024 to false, DownloadSteps.sizeIn("[download]  45.3% of   10.00MiB at 2.50MiB/s ETA 00:03"))
+        assertNull(DownloadSteps.sizeIn("[download] Destination: a.mp4"))
+    }
+
     @Test fun `a site's routes take the place of its one step`() {
         StepLog.during("t") {
             StepLog.on(Id.DIRECT)

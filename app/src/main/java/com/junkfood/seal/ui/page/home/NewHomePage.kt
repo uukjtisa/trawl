@@ -2041,9 +2041,14 @@ fun ActiveDownloadCard(
     )
 }
 
-/** Speed and time left, out of yt-dlp's progress line. */
+/** Size, speed and time left, out of yt-dlp's progress line. The size is written as a finished row writes it. */
+@Composable
 private fun speedOf(text: String): String {
-    val size = Regex("""of\s+~?\s*([\d.]+\s*\w+)""").find(text)?.groupValues?.get(1)
+    val size =
+        DownloadSteps.sizeIn(text)?.let { (bytes, guess) ->
+            val said = android.text.format.Formatter.formatShortFileSize(LocalContext.current, bytes.toLong())
+            if (guess) stringResource(R.string.size_about, said) else said
+        }
     val speed = Regex("""at\s+([\d.]+\s*\S+/s)""").find(text)?.groupValues?.get(1)
     val eta = Regex("""ETA\s+(\d+:\d+(:\d+)?)""").find(text)?.groupValues?.get(1)
     return listOfNotNull(size, speed, eta?.let { "ETA $it" }).joinToString(" \u00b7 ")
