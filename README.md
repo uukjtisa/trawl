@@ -304,7 +304,7 @@ full.
 | **[Seal Plus](https://github.com/MaheshTechnicals/Sealplus)** by MaheshTechnicals | Carried the project forward when the original went quiet |
 | **[FFmpeg](https://ffmpeg.org/)** | Media post-processing |
 | **[adblock-rust](https://github.com/brave/adblock-rust)** by Brave, **[uBlock Origin](https://github.com/gorhill/uBlock)** by Raymond Hill, **[EasyList](https://easylist.to)** | The ad blocking on pages Trawl opens |
-| **[RedDot](https://github.com/uukjtisa/reddot)** by the same author, with **[Mediabunny](https://mediabunny.dev)** | Catching and recording in the browser |
+| **[RedDot](https://github.com/uukjtisa/reddot)** by Niccc2007, the developer of Trawl, with **[Mediabunny](https://mediabunny.dev)** | Catching and recording in the browser |
 | **[FixTweet](https://github.com/FixTweet/FixTweet)**, **[vxTwitter](https://github.com/dylanpdx/BetterTwitFix)** | The public mirrors Trawl falls back to for restricted X posts |
 | **[vxReddit](https://github.com/dylanpdx/vxReddit)**, **[TikWM](https://www.tikwm.com/)** | The same, for Reddit and TikTok |
 
