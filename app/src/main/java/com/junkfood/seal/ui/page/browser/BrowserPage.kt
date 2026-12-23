@@ -150,7 +150,7 @@ fun BrowserPage(
         finding = false
         pull.go(false)
     }
-    LaunchedEffect(pull.open) { if (!pull.open) RedDotHost.panelHidden() }
+    LaunchedEffect(pull.open) { if (pull.open) RedDotHost.panelShown() else RedDotHost.panelHidden() }
 
     val download = { media: PageMedia ->
         val page = tab?.url.orEmpty()

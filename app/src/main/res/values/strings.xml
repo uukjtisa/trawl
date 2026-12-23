@@ -1018,6 +1018,8 @@
     <string name="browser_clear_files_desc">Pages load fresh the next time</string>
     <string name="browser_clear_keeps">Your downloads, bookmarks and unfinished recordings stay.</string>
     <string name="reddot_trawl">RedDot - Trawl</string>
+    <string name="reddot_catch_mode">Catch mode: press and hold a preview</string>
+    <string name="reddot_mute">Sound of this page on or off</string>
     <string name="reddot_recording">Recording, %1$s so far</string>
     <string name="reddot_open_controls">Tap for the controls</string>
     <string name="reddot_found_several">%1$d videos found</string>

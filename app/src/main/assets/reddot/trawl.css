@@ -1,10 +1,11 @@
 /* NEW FILE (Trawl project, 2026-12-23). RedDot's dock as Trawl's panel: the whole page is its window. */
 .win { border: 0; border-radius: 0; }
 #hubBtn, #minBtn, #foot, .rz, .mpill, #callSec { display: none !important; }
-.wbar { cursor: default; }
+/* The app's own bar is the title: it is there before the panel is, and stays the same one. */
+.wbar { display: none !important; }
+.win.arrive { animation: none; }
 html, body { background: transparent !important; }
 .win { background: none !important; }
-.wbar { background: var(--c-surface); border-radius: 22px 22px 0 0; }
 .scroll, .proc, .hoverbar { background: var(--c-surface); }
 .thumbwrap .exp { position: absolute; right: 3px; top: 3px; width: 17px; height: 17px; border-radius: 5px; background: var(--c-scrim); color: var(--c-white); display: grid; place-items: center; }
 .exp svg { width: 10px; height: 10px; }
@@ -24,8 +25,10 @@ html, body { background: transparent !important; }
 #mini .ln i { position: relative; display: block; height: 4px; background: var(--c-accent); }
 /* The panel comes up from below, so what is in it follows the same way, one after another. RedDot's own
    Appearance settings still turn this down or off (motion-reduced, motion-off). */
-html:not(.motion-off):not(.motion-reduced) .card { animation: trawlIn 460ms cubic-bezier(.2, .9, .25, 1) both; animation-delay: calc(40ms + var(--i, 0) * 60ms); }
-@keyframes trawlIn { from { opacity: 0; transform: translateY(34px) scale(.96); } }
+.card { animation: none; }
+/* Moved, never faded: a panel that is being pulled up must not look empty. */
+html.rise:not(.motion-off):not(.motion-reduced) .card { animation: trawlIn 420ms cubic-bezier(.2, .9, .25, 1) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
+@keyframes trawlIn { from { transform: translateY(calc(26px + var(--i, 0) * 10px)); } }
 html:not(.motion-off) .cb { transition: grid-template-rows 340ms cubic-bezier(.2, .9, .25, 1); }
 .btn, .gbtn, .icon, .ctlbtn { transition: transform 160ms cubic-bezier(.2, .8, .2, 1), background var(--m-fast), border-color var(--m-fast); }
 .btn:active, .gbtn:active { transform: scale(.94); }

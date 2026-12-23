@@ -188,6 +188,13 @@
   const installed = event();
   const downloadsChanged = event();
   const hiding = event();
+  const showing = event();
+  // The dock is loaded before it is opened. Until then it is told its tab is not looked at, and idles.
+  let resting = role === 'dock';
+  const rest = (on) => {
+    resting = on;
+    for (const t of tabs.values()) if (t.active) tabEvents.onActivated.fire({ tabId: t.id, windowId: 1 });
+  };
   const fire = (name, args) => {
     if (name === 'tab') {
       const [t] = args;
@@ -207,7 +214,13 @@
     } else if (nav[name]) nav[name].fire(args[0]);
     else if (name === 'headers') headers.fire(args[0]);
     else if (name === 'download') downloadsChanged.fire(args[0]);
-    else if (name === 'panelHidden') hiding.fire();
+    else if (name === 'panelHidden') {
+      hiding.fire();
+      if (role === 'dock') rest(true);
+    } else if (name === 'panelShown') {
+      if (role === 'dock') rest(false);
+      showing.fire();
+    }
   };
 
   const getUrl = (p) => `${ORIGIN}/${String(p || '').replace(/^\//, '')}`;
@@ -240,7 +253,7 @@
       get: async (id) => {
         const t = tabs.get(id);
         if (!t) throw new Error(`No tab with id: ${id}.`);
-        return { ...t };
+        return { ...t, active: !!t.active && !resting };
       },
       query: async (q = {}) => [...tabs.values()].filter((t) => (q.active == null || !!t.active === q.active) && !q.url),
       sendMessage: sendTab,
@@ -296,7 +309,7 @@
     action: { setBadgeText: none, setBadgeBackgroundColor: none, setTitle: none, onClicked: event() },
     extension: { inIncognitoContext: false },
     // Trawl's own: where the panel's window falls on the page behind it, and when the panel is put away.
-    trawl: { pageShare: (r) => native('pageShare', r), onHide: (f) => hiding.addListener(f) },
+    trawl: { pageShare: (r) => native('pageShare', r), onHide: (f) => hiding.addListener(f), onShow: (f) => showing.addListener(f), resting: () => resting, head: (h) => native('panelHead', h) },
     commands: { getAll: async () => [], onCommand: event() },
   };
   if (role === 'sink') {

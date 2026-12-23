@@ -74,6 +74,15 @@ object RedDotHost {
     /** The panel has drawn itself. */
     var panelUp by mutableStateOf(false)
 
+    /** What the panel's title has to offer beside its name: sound off, and catching previews. */
+    data class Head(val mute: Boolean = false, val muted: Boolean = false, val catching: Boolean = false)
+
+    var head by mutableStateOf(Head())
+        private set
+
+    private var dock: WebView? = null
+    private var dockOpen = false
+
     /** The panel asked to be closed from inside. */
     var onClosePanel: (() -> Unit)? = null
 
@@ -128,6 +137,8 @@ object RedDotHost {
     fun panel(view: WebView, tab: Int, width: Int, height: Int) {
         start()
         panelUp = false
+        head = Head()
+        dock = view
         own(view)
         view.setBackgroundColor(android.graphics.Color.TRANSPARENT)
         view.loadUrl("$ORIGIN/dock/dock.html?tab=$tab&vw=$width&vh=$height&vvh=$height&fs=0")
@@ -280,8 +291,31 @@ object RedDotHost {
         event("tabGone") { add(JsonPrimitive(tab)) }
     }
 
-    /** The panel is put away: the page gets its video back. */
-    fun panelHidden() = event("panelHidden") {}
+    /** The panel is pulled up: it wakes. */
+    fun panelShown() {
+        dockOpen = true
+        event("panelShown") {}
+    }
+
+    /** The panel is put away: the page gets its video back, and the panel idles. */
+    fun panelHidden() {
+        dockOpen = false
+        event("panelHidden") {}
+    }
+
+    fun panelGone(view: WebView) {
+        if (dock !== view) return
+        dock = null
+        panelUp = false
+    }
+
+    fun pressMute() = press("muteBtn")
+
+    fun pressCatch() = press("hovBtn")
+
+    private fun press(button: String) {
+        dock?.evaluateJavascript("document.getElementById('$button').click()", null)
+    }
 
     /** Off the main thread, for every request of a page: what may be a video is looked at by RedDot. */
     fun heard(tab: Int, page: String, request: WebResourceRequest) {
@@ -390,7 +424,21 @@ object RedDotHost {
                 fine(JsonNull)
             }
             "panelReady" -> {
-                panelUp = true
+                // Ready is not yet drawn: what is behind it must stay until it is.
+                dock?.postVisualStateCallback(
+                    1,
+                    object : WebView.VisualStateCallback() {
+                        override fun onComplete(requestId: Long) {
+                            panelUp = true
+                        }
+                    },
+                )
+                if (dockOpen) event("panelShown") {}
+                fine(JsonNull)
+            }
+            "panelHead" -> {
+                val h = args.getOrNull(0)
+                head = Head(h["mute"].text == "true", h["muted"].text == "true", h["catching"].text == "true")
                 fine(JsonNull)
             }
             // The mini player's window, from the panel's own measure to shares of the page behind it.

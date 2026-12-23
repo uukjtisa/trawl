@@ -36,23 +36,32 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,10 +75,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -134,10 +145,9 @@ private val ROUND = 22.dp
 internal fun BoxScope.RedDotSheet(tab: BrowserTab, at: RedDotPull, onDownload: (PageMedia) -> Unit) {
     val ink = colorResource(R.color.reddot_ink)
     val line = colorResource(R.color.reddot_line)
-    val shown by remember(at) { derivedStateOf { at.open || at.pull.value > 0f } }
-    val settled by remember(at) { derivedStateOf { at.open && at.pull.value > 0.98f } }
-    val ready = shown && RedDotHost.panelUp
-
+    val inset = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    val bar = with(LocalDensity.current) { BAR.roundToPx() }
+    SideEffect { at.rest = bar + inset }
     // Only above the panel: the mini player shows the page's own video through a window in it.
     Box(
         Modifier.matchParentSize().drawBehind {
@@ -149,24 +159,37 @@ internal fun BoxScope.RedDotSheet(tab: BrowserTab, at: RedDotPull, onDownload: (
         Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.78f)
             .onSizeChanged { at.full = it.height }
             .offset { IntOffset(0, at.down) }
-            .onGloballyPositioned { RedDotHost.panelTop = it.boundsInRoot().top }
     ) {
-        // Behind the panel until it has drawn itself, then out of the way of that window.
-        val cover by animateFloatAsState(if (ready) 0f else 1f, tween(if (ready) 160 else 0), label = "cover")
+        // Loaded while the bar rests, so that it comes up with the bar and not after it.
+        if (RedDotHost.works) {
+            Box(
+                Modifier.fillMaxSize().padding(top = BAR).onGloballyPositioned { RedDotHost.panelTop = it.boundsInRoot().top }
+            ) {
+                key(tab.id) { Dock(tab) }
+            }
+        }
+        // Over it until it has drawn itself; then gone, for the mini player's window in it.
+        val cover by animateFloatAsState(if (RedDotHost.panelUp) 0f else 1f, tween(160), label = "cover")
         Box(
-            Modifier.matchParentSize().drawBehind {
-                // Square at rest, where the page ends right above it, and round as it rises over the page.
-                val r = ROUND.toPx() * (at.pull.value * 6f).coerceIn(0f, 1f)
-                val tall = Size(size.width, size.height + ROUND.toPx() * 2)
-                drawRoundRect(ink, size = tall, cornerRadius = CornerRadius(r), alpha = cover)
-                drawRoundRect(line, size = tall, cornerRadius = CornerRadius(r), style = Stroke(1.dp.toPx()), alpha = cover)
+            Modifier.fillMaxSize().padding(top = BAR).drawBehind {
+                // At rest this is the strip behind the phone's own buttons, and nothing shows through it.
+                val hide = maxOf(cover, 1f - at.pull.value * 12f).coerceIn(0f, 1f)
+                if (hide > 0f) drawRect(ink, alpha = hide)
             }
         )
-        if (shown) Dock(tab)
+        // The title, at rest and open alike: one bar, which never changes places with another.
         Box(
-            Modifier.fillMaxWidth()
-                // Pulled up, only the panel's title is a handle: its own buttons are beside it.
-                .then(if (settled) Modifier.padding(end = 104.dp).height(40.dp) else Modifier)
+            Modifier.fillMaxWidth().height(BAR)
+                .drawBehind {
+                    // Square at rest, where the page ends right above it, and round as it rises over the page.
+                    val r = CornerRadius(ROUND.toPx() * (at.pull.value * 6f).coerceIn(0f, 1f))
+                    clipRect {
+                        val tall = Size(size.width, size.height + ROUND.toPx() * 2)
+                        drawRoundRect(ink, size = tall, cornerRadius = r)
+                        drawRoundRect(line, size = tall, cornerRadius = r, style = Stroke(1.dp.toPx()))
+                        drawRect(line, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()), alpha = at.pull.value.coerceIn(0f, 1f))
+                    }
+                }
                 .draggable(
                     rememberDraggableState { at.drag(it) },
                     Orientation.Vertical,
@@ -174,22 +197,13 @@ internal fun BoxScope.RedDotSheet(tab: BrowserTab, at: RedDotPull, onDownload: (
                     onDragStopped = { at.release(it) },
                 )
         ) {
-            if (!(settled && ready)) {
-                Bar(
-                    tab = tab,
-                    open = at.open,
-                    onOpen = { at.go(true) },
-                    onDownload = onDownload,
-                    modifier =
-                        Modifier.onSizeChanged { if (!settled) at.rest = it.height }.graphicsLayer {
-                            // The panel's own title takes over in the same place.
-                            alpha = if (ready) 1f - ((at.pull.value - 0.6f) / 0.35f).coerceIn(0f, 1f) else 1f
-                        },
-                )
-            }
+            Bar(tab, at.open, onOpen = { at.go(true) }, onClose = { at.go(false) }, onDownload = onDownload)
         }
     }
 }
+
+/** The bar, and the panel's title: the same thing. */
+private val BAR = 52.dp
 
 @Composable
 private fun Dock(tab: BrowserTab) {
@@ -199,11 +213,11 @@ private fun Dock(tab: BrowserTab) {
             WebView(context).apply {
                 layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 val dm = context.resources.displayMetrics
-                RedDotHost.panel(this, tab.id, (dm.widthPixels / dm.density).toInt(), (dm.heightPixels * 0.78f / dm.density).toInt())
+                RedDotHost.panel(this, tab.id, (dm.widthPixels / dm.density).toInt(), (dm.heightPixels * 0.78f / dm.density - BAR.value).toInt())
             }
         },
         onRelease = {
-            RedDotHost.panelUp = false
+            RedDotHost.panelGone(it)
             it.destroy()
         },
     )
@@ -213,7 +227,7 @@ private enum class Says { NOTHING, FOUND, RECORDING }
 
 /** The panel at rest: what is on the page, and the quickest way to have it. */
 @Composable
-private fun Bar(tab: BrowserTab, open: Boolean, onOpen: () -> Unit, onDownload: (PageMedia) -> Unit, modifier: Modifier) {
+private fun Bar(tab: BrowserTab, open: Boolean, onOpen: () -> Unit, onClose: () -> Unit, onDownload: (PageMedia) -> Unit) {
     val videos = tab.catch?.videos.orEmpty()
     val video = videos.firstOrNull()
     val recording = RedDotHost.recording[tab.id]
@@ -221,12 +235,11 @@ private fun Bar(tab: BrowserTab, open: Boolean, onOpen: () -> Unit, onDownload: 
     val words = colorResource(R.color.reddot_text)
     val says = if (recording != null) Says.RECORDING else if (video != null) Says.FOUND else Says.NOTHING
     Row(
-        modifier.fillMaxWidth().navigationBarsPadding().padding(end = 12.dp),
+        Modifier.fillMaxSize().padding(end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
-            Modifier.weight(1f).clickable(enabled = RedDotHost.works && !open, onClick = onOpen).padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.weight(1f).fillMaxHeight().clickable(enabled = RedDotHost.works && !open, onClick = onOpen).padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -259,7 +272,7 @@ private fun Bar(tab: BrowserTab, open: Boolean, onOpen: () -> Unit, onDownload: 
                     Text(
                         text =
                             when (kind) {
-                                Says.RECORDING -> stringResource(R.string.reddot_open_controls)
+                                Says.RECORDING -> stringResource(if (open) R.string.reddot_trawl else R.string.reddot_open_controls)
                                 Says.NOTHING -> stringResource(R.string.page_press_play)
                                 Says.FOUND ->
                                     if (videos.size > 1) stringResource(R.string.reddot_found_several, videos.size) else video?.factLine().orEmpty()
@@ -286,9 +299,35 @@ private fun Bar(tab: BrowserTab, open: Boolean, onOpen: () -> Unit, onDownload: 
                 shape = MaterialTheme.shapes.small,
                 colors = ButtonDefaults.buttonColors(containerColor = words, contentColor = ink),
                 contentPadding = PaddingValues(horizontal = 16.dp),
-                modifier = Modifier.height(36.dp).graphicsLayer { scaleX = size; scaleY = size },
+                modifier = Modifier.padding(end = 8.dp).height(36.dp).graphicsLayer { scaleX = size; scaleY = size },
             ) {
                 Text(stringResource(R.string.download))
+            }
+        }
+        // The panel's own two buttons, on the bar they belong to while it is open.
+        AnimatedVisibility(visible = open, enter = fadeIn(tween(200)) + scaleIn(tween(200), 0.7f), exit = fadeOut(tween(120))) {
+            val head = RedDotHost.head
+            Row {
+                if (head.mute)
+                    IconButton(onClick = RedDotHost::pressMute) {
+                        Icon(
+                            if (head.muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
+                            stringResource(R.string.reddot_mute),
+                            tint = colorResource(R.color.reddot_note),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                IconButton(onClick = RedDotHost::pressCatch) {
+                    Icon(
+                        Icons.Outlined.MyLocation,
+                        stringResource(R.string.reddot_catch_mode),
+                        tint = colorResource(if (head.catching) R.color.reddot_red else R.color.reddot_note),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(onClick = onClose) {
+                    Icon(Icons.Outlined.Close, stringResource(R.string.close), tint = colorResource(R.color.reddot_note), modifier = Modifier.size(20.dp))
+                }
             }
         }
     }

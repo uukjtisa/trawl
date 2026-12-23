@@ -61,7 +61,29 @@ async function shut() {
   if (was) await tell(was.frame, { type: 'trawl-stage', on: false, key: was.key });
 }
 addEventListener('pagehide', shut);
-chrome.trawl.onHide(shut);
+chrome.trawl.onHide(() => {
+  shut();
+  document.documentElement.classList.remove('rise');
+});
+// The cards come up along with the panel, each time it is opened.
+chrome.trawl.onShow(() => {
+  const root = document.documentElement;
+  root.classList.remove('rise');
+  void root.offsetWidth;
+  root.classList.add('rise');
+});
+
+// The app's bar is the panel's title, so the title's own two buttons are drawn and pressed there.
+let toldHead = '';
+function tellHead() {
+  const mute = $('muteBtn');
+  const h = { mute: !mute.hidden, muted: mute.classList.contains('on') || mute.classList.contains('muted'), catching: $('hovBtn').classList.contains('on') };
+  const said = JSON.stringify(h);
+  if (said !== toldHead) chrome.trawl.head(h);
+  toldHead = said;
+}
+new MutationObserver(tellHead).observe($('wbar'), { attributes: true, subtree: true, attributeFilter: ['class', 'hidden'] });
+tellHead();
 
 small.onclick = shut;
 big.onclick = () => {
@@ -90,7 +112,7 @@ decorate();
 // Four looks a second: enough to follow, little enough for a phone that is also recording.
 let busy = false;
 setInterval(async () => {
-  if (document.hidden || busy) return;
+  if (document.hidden || busy || chrome.trawl.resting()) return;
   const card = openCard();
   const m = modelOf(card);
   const playing = $('playBtn').classList.contains('playing');
