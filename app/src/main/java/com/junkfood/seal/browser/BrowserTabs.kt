@@ -62,6 +62,7 @@ object BrowserTabs {
     /** Null when there is no room: [MOST] is a cap on purpose, this is not a browser to live in. */
     fun open(url: String = "", replacing: String? = null): BrowserTab? {
         all.firstOrNull { it.url.isEmpty() && it.web == null }?.let { empty ->
+            empty.replacing = replacing
             show(empty.id)
             if (url.isNotEmpty()) empty.go(url)
             return empty
@@ -75,6 +76,17 @@ object BrowserTabs {
         show(tab.id)
         if (url.isNotEmpty()) tab.go(url)
         return tab
+    }
+
+    /** The page of a download, in the tab that already shows it when there is one. */
+    fun openFor(link: String) {
+        val page = PageWatchRules.unmarked(link)
+        val there = all.firstOrNull { it.url == page }
+        if (there == null) open(page, replacing = link)
+        else {
+            there.replacing = link
+            show(there.id)
+        }
     }
 
     fun show(id: Int) {

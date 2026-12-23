@@ -53,6 +53,7 @@ import androidx.compose.material.icons.outlined.Link
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import com.junkfood.seal.ui.component.OpenInTrawlMenuItem
 import com.junkfood.seal.ui.component.OpenLinkMenuItem
 import com.junkfood.seal.util.makeToast
 import androidx.compose.foundation.background
@@ -628,6 +629,7 @@ private fun LinkRow(
                 clipboard.setText(AnnotatedString(entry.info.videoUrl))
                 context.makeToast(R.string.link_copied)
             }
+            OpenInTrawlMenuItem(entry.info.videoUrl) { close() }
             OpenLinkMenuItem(entry.info.videoUrl) { close() }
             item(R.string.hide, Icons.Outlined.VisibilityOff, onHide)
             item(R.string.delete, Icons.Outlined.Delete, onDelete)

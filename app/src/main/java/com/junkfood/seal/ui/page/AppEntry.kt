@@ -3,6 +3,8 @@ package com.junkfood.seal.ui.page
 // Modified by the Trawl project on 2026-08-25 (GPL-3.0 section 5(a)).
 // Changes: dropped the donation destinations and the home screen's support shortcut.
 
+import androidx.compose.runtime.CompositionLocalProvider
+import com.junkfood.seal.ui.component.LocalOpenInTrawl
 import com.junkfood.seal.ui.page.browser.BrowserLibraryPage
 import com.junkfood.seal.ui.page.browser.BrowserPage
 import android.net.Uri
@@ -166,6 +168,12 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                 }
             }
 
+            val openInTrawl: (String) -> Unit = {
+                navController.navigate("${Route.BROWSER}?${Route.PAGE_URL}=${Uri.encode(it)}") {
+                    launchSingleTop = true
+                }
+            }
+            CompositionLocalProvider(LocalOpenInTrawl provides openInTrawl) {
             NavHost(
                 modifier = Modifier.align(Alignment.Center),
                 navController = navController,
@@ -180,11 +188,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                         },
                         onNavigateToDownloads = { navigateViaSwitcher(Route.DOWNLOADS) },
                         onNavigateToLinks = { navigateViaSwitcher(Route.LINKS_HISTORY) },
-                        onShowPage = {
-                            navController.navigate("${Route.BROWSER}?${Route.PAGE_URL}=${Uri.encode(it)}") {
-                                launchSingleTop = true
-                            }
-                        },
+                        onShowPage = openInTrawl,
                         onNavigateToSettings = { navigateViaSwitcher(Route.SETTINGS_PAGE) },
                         onNavigateToBatchUrlImport = {
                             navController.navigate(Route.BATCH_URL_IMPORT) {
@@ -335,6 +339,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                     },
                     cookiesViewModel = cookiesViewModel,
                 )
+            }
             }
 
             AppUpdater()

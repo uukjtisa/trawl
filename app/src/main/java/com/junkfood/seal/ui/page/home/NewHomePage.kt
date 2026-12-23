@@ -190,6 +190,7 @@ import com.junkfood.seal.util.toFileSizeText
 import com.junkfood.seal.util.getErrorReport
 import com.junkfood.seal.util.makeToast
 import com.junkfood.seal.util.matchUrlFromClipboard
+import com.junkfood.seal.ui.component.OpenInTrawlMenuItem
 import com.junkfood.seal.ui.component.OpenLinkMenuItem
 import com.junkfood.seal.ui.component.SuggestionCard
 import com.junkfood.seal.util.HIDE_KEEP_ALIVE_CARD
@@ -1655,6 +1656,7 @@ private fun RecentMenuItems(
                             )
                         }
                     )
+                    OpenInTrawlMenuItem(downloadInfo.videoUrl) { close() }
                     OpenLinkMenuItem(downloadInfo.videoUrl) { close() }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.hide)) },
@@ -1869,6 +1871,7 @@ private fun ActiveMenuItems(
                                 )
                             }
                         )
+                        OpenInTrawlMenuItem(task.url) { close() }
                         OpenLinkMenuItem(task.url) { close() }
                         
                         // Copy the report straight out of the menu. Reporting a failure

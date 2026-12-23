@@ -8,12 +8,14 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.junkfood.seal.R
@@ -49,6 +51,26 @@ fun OpenLinkMenuItem(url: String, onDone: () -> Unit) {
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.tertiary,
             )
+        },
+    )
+}
+
+/** Opens a link in Trawl's own browser. Null where there is no way to it, such as the share sheet. */
+val LocalOpenInTrawl = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/** The page of a download in Trawl's own browser, where RedDot can take the video again. */
+@Composable
+fun OpenInTrawlMenuItem(url: String, onDone: () -> Unit) {
+    val open = LocalOpenInTrawl.current ?: return
+    if (!url.startsWith("http", ignoreCase = true)) return
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.open_in_trawl)) },
+        onClick = {
+            onDone()
+            open(url)
+        },
+        leadingIcon = {
+            Icon(Icons.Outlined.Language, contentDescription = null, tint = MaterialTheme.colorScheme.tertiary)
         },
     )
 }

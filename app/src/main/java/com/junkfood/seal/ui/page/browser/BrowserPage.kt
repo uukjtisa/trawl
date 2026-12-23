@@ -78,6 +78,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -141,6 +142,7 @@ fun BrowserPage(
     downloader: DownloaderV2 = koinInject(),
 ) {
     val context = LocalContext.current
+    var arrived by rememberSaveable { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var finding by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf(false) }
@@ -148,7 +150,8 @@ fun BrowserPage(
     LaunchedEffect(url) {
         BrowserTabs.restore()
         // Coming back from the history page must not open the same page again.
-        if (url.isNotEmpty() && BrowserTabs.all.none { it.replacing == url }) BrowserTabs.open(url, replacing = url)
+        if (url.isNotEmpty() && !arrived) BrowserTabs.openFor(url)
+        arrived = true
     }
     DisposableEffect(Unit) {
         RedDotHost.onClosePanel = { panel = false }
@@ -189,44 +192,47 @@ fun BrowserPage(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-            HeaderBar(
-                tab = tab,
-                onClose = onNavigateBack,
-                onShield = { sheet = Sheet.SHIELD },
-                onTabs = {
-                    tab?.snap()
-                    sheet = Sheet.TABS
-                },
-                onFind = { finding = true },
-                onLibrary = onOpenLibrary,
-                onClear = { sheet = Sheet.CLEAR },
-            )
-            if (finding && tab?.web != null) FindBar(tab.web!!) { finding = false }
-            val progress = tab?.progress ?: 0
-            if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
-            StoppedBar(tab)
-            Box(
-                Modifier.fillMaxWidth().weight(1f).onGloballyPositioned {
-                    val at = it.boundsInRoot()
-                    RedDotHost.pageTop = at.top
-                    RedDotHost.pageHeight = at.height.coerceAtLeast(1f)
+    // A Surface, not a painted Box: it also sets the colour that text and icons on it take.
+    Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+                HeaderBar(
+                    tab = tab,
+                    onClose = onNavigateBack,
+                    onShield = { sheet = Sheet.SHIELD },
+                    onTabs = {
+                        tab?.snap()
+                        sheet = Sheet.TABS
+                    },
+                    onFind = { finding = true },
+                    onLibrary = onOpenLibrary,
+                    onClear = { sheet = Sheet.CLEAR },
+                )
+                if (finding && tab?.web != null) FindBar(tab.web!!) { finding = false }
+                val progress = tab?.progress ?: 0
+                if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                StoppedBar(tab)
+                Box(
+                    Modifier.fillMaxWidth().weight(1f).onGloballyPositioned {
+                        val at = it.boundsInRoot()
+                        RedDotHost.pageTop = at.top
+                        RedDotHost.pageHeight = at.height.coerceAtLeast(1f)
+                    }
+                ) {
+                    if (tab?.web != null) PageView(tab) else if (tab != null) StartPage { tab.go(it) }
                 }
+                if (tab?.web != null) {
+                    RedDotBar(tab, onOpen = { panel = true }, onDownload = download)
+                }
+            }
+            AnimatedVisibility(
+                visible = panel && tab?.web != null,
+                enter = slideInVertically(tween(260)) { it } + fadeIn(tween(120)),
+                exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
+                modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                if (tab?.web != null) PageView(tab) else if (tab != null) StartPage { tab.go(it) }
+                tab?.let { RedDotPanel(it) }
             }
-            if (tab?.web != null) {
-                RedDotBar(tab, onOpen = { panel = true }, onDownload = download)
-            }
-        }
-        AnimatedVisibility(
-            visible = panel && tab?.web != null,
-            enter = slideInVertically(tween(260)) { it } + fadeIn(tween(120)),
-            exit = slideOutVertically(tween(200)) { it } + fadeOut(tween(200)),
-            modifier = Modifier.align(Alignment.BottomCenter),
-        ) {
-            tab?.let { RedDotPanel(it) }
         }
     }
 
