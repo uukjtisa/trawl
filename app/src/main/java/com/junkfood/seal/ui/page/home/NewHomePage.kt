@@ -4,6 +4,27 @@ package com.junkfood.seal.ui.page.home
 // Changes: the 'Seal+' wordmark (and its glowing plus) replaced with Trawl's name.
 // Step 9 replaces this block outright with the mockup's brand header.
 
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.ui.graphics.Shape
+import android.text.format.Formatter
+import com.junkfood.seal.database.ExtrasDb
+import com.junkfood.seal.download.DownloadMethod
+import com.junkfood.seal.download.DownloadStep
+import com.junkfood.seal.download.DownloadSteps
+import com.junkfood.seal.ui.component.DeleteRowsDialog
+import com.junkfood.seal.ui.component.DownloadRow
+import com.junkfood.seal.ui.component.RowAction
+import com.junkfood.seal.ui.component.SelectionAction
+import com.junkfood.seal.ui.component.SelectionActions
+import com.junkfood.seal.ui.component.SelectionTopBar
+import com.junkfood.seal.ui.component.failedAt
+import com.junkfood.seal.ui.component.methodName
+import com.junkfood.seal.ui.component.methodOf
+import com.junkfood.seal.ui.component.platformLabel
+import com.junkfood.seal.ui.component.rowShape
+import com.junkfood.seal.ui.component.shareFiles
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
@@ -171,7 +192,6 @@ import com.junkfood.seal.util.makeToast
 import com.junkfood.seal.util.matchUrlFromClipboard
 import com.junkfood.seal.ui.component.OpenLinkMenuItem
 import com.junkfood.seal.ui.component.SuggestionCard
-import com.junkfood.seal.util.HIDE_REDDOT_CARD
 import com.junkfood.seal.util.HIDE_KEEP_ALIVE_CARD
 import com.junkfood.seal.util.PreferenceUtil.updateBoolean
 import androidx.compose.material.icons.outlined.TravelExplore
@@ -431,6 +451,13 @@ fun NewHomePage(
             recentDownloads = list
         }
     }
+
+    // Rows being picked, by key: a task's id, or "db" and the history's. Empty is not picking.
+    var picked by remember { mutableStateOf(emptySet<String>()) }
+    var opened by remember { mutableStateOf<String?>(null) }
+    var askDelete by remember { mutableStateOf(false) }
+    val keptSteps by ExtrasDb.dao.steps().collectAsState(emptyList())
+    val stepsOf = remember(keptSteps) { keptSteps.associate { it.path to ExtrasDb.read(it) } }
 
     // Tracks IDs that have been hidden this session for instant optimistic UI removal
     var localHiddenIds by remember { mutableStateOf(setOf<Int>()) }
@@ -799,12 +826,87 @@ fun NewHomePage(
         )
     }
     
+    val rowKeys =
+        remember(activeDownloads, recentFiveDownloadsFiltered) {
+            (activeDownloads.map { it.first.id } + recentFiveDownloadsFiltered.map { "db${it.id}" }).toSet()
+        }
+    // A row that finished or left while it was picked is not picked any more.
+    LaunchedEffect(rowKeys) { picked = picked intersect rowKeys }
+    BackHandler(enabled = picked.isNotEmpty()) { picked = emptySet() }
+    val pickedTasks = activeDownloads.filter { it.first.id in picked }
+    val pickedFiles = recentFiveDownloadsFiltered.filter { "db${it.id}" in picked }
+    if (askDelete) {
+        DeleteRowsDialog(
+            count = pickedTasks.size + pickedFiles.size,
+            withFiles = pickedFiles.isNotEmpty(),
+            onDismiss = { askDelete = false },
+            onDelete = { files ->
+                askDelete = false
+                picked = emptySet()
+                localHiddenIds = localHiddenIds + pickedFiles.map { it.id }
+                scope.launch(Dispatchers.IO) {
+                    pickedTasks.forEach { (task, state) ->
+                        downloader.cancel(task)
+                        FileUtil.deleteTempFilesForTask(state.viewState.title.ifBlank { task.url }, state.videoInfo?.id)
+                        downloader.remove(task)
+                    }
+                    if (pickedFiles.isNotEmpty()) DatabaseUtil.deleteInfoList(pickedFiles, deleteFile = files)
+                }
+            },
+        )
+    }
+
+    // Never over a question the app itself has to ask, or while somebody is at work here.
+    var popup by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(1_200)
+        val busy = showNotificationPermissionDialog || showBatteryOptimizationDialog || urlText.isNotBlank() || sharedUrl.isNotBlank()
+        if (!busy && PopupTurn.take()) popup = true
+    }
+    if (popup) ProductPopup { popup = false }
+
     Scaffold(
+        bottomBar = {
+            if (picked.isNotEmpty()) {
+                SelectionActions(
+                    listOf(
+                        SelectionAction(Icons.Outlined.Refresh, stringResource(if (pickedFiles.isEmpty()) R.string.retry else R.string.redownload)) {
+                            pickedTasks.forEach { (task, state) -> if (state.downloadState is Task.DownloadState.Restartable) downloader.restart(task) }
+                            if (pickedFiles.isNotEmpty()) dialogViewModel.postAction(Action.ShowSheet(pickedFiles.map { it.videoUrl }.distinct()))
+                            picked = emptySet()
+                        },
+                        SelectionAction(Icons.Outlined.Share, stringResource(R.string.share)) {
+                            shareFiles(context, pickedFiles.map { it.videoPath })
+                            picked = emptySet()
+                        },
+                        SelectionAction(Icons.Outlined.Link, stringResource(R.string.copy_links)) {
+                            clipboardManager.setText(AnnotatedString((pickedTasks.map { it.first.url } + pickedFiles.map { it.videoUrl }).distinct().joinToString("\n")))
+                            context.makeToast(R.string.link_copied)
+                            picked = emptySet()
+                        },
+                        SelectionAction(Icons.Outlined.VisibilityOff, stringResource(R.string.hide)) {
+                            localHiddenIds = localHiddenIds + pickedFiles.map { it.id }
+                            scope.launch(Dispatchers.IO) { pickedFiles.forEach { DatabaseUtil.hideItem(it) } }
+                            picked = emptySet()
+                        },
+                        SelectionAction(Icons.Outlined.Delete, stringResource(R.string.delete), danger = true) { askDelete = true },
+                    )
+                )
+            }
+        },
         // Transparent so the root's ambient wash is visible through this page. Scaffold defaults
         // to an opaque `background`, which is what was hiding it.
         containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
+            if (picked.isNotEmpty()) {
+                SelectionTopBar(
+                    count = picked.size,
+                    all = picked.size == rowKeys.size,
+                    onClose = { picked = emptySet() },
+                    onAll = { picked = if (picked.size == rowKeys.size) emptySet() else rowKeys },
+                    modifier = Modifier.statusBarsPadding(),
+                )
+            } else TopAppBar(
                 title = {
                     // The contract's `.appbar .brand`: the mark and the name, not a screen
                     // label. "Home" is what a navigation drawer calls this destination; the bar
@@ -900,7 +1002,6 @@ fun NewHomePage(
 
         // Read before entering LazyListScope: `item {}` bodies are composable but the builder
         // lambda around them is not, so a CompositionLocal cannot be read at that level.
-        var hideRedDot by remember { mutableStateOf(HIDE_REDDOT_CARD.getBoolean()) }
         var hideKeepAlive by remember {
             mutableStateOf(
                 HIDE_KEEP_ALIVE_CARD.getBoolean() || BatteryUtil.keepAliveSteps().isEmpty()
@@ -923,17 +1024,16 @@ fun NewHomePage(
                 .fillMaxSize()
                 .padding(paddingValues),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Brand lockup. Default on, switchable off -- off hands the whole first screen to
             // the URL field, which is what someone who opens this app to paste a link wants.
             if (showWordmark) {
-                item { TrawlBrandHead(showMascot = showMascot) }
+                item { Box(Modifier.padding(bottom = 12.dp)) { TrawlBrandHead(showMascot = showMascot) } }
             }
 
             
             // URL Input Field with Download Button
-            item {
+            item { Box(Modifier.padding(bottom = 12.dp)) {
                 val go: () -> Unit = {
                     // An empty field starts from the clipboard, which is what the plus button did.
                     val target =
@@ -988,11 +1088,11 @@ fun NewHomePage(
                     },
                     onMore = go,
                 )
-            }
+            } }
 
             // The four tools as one labelled surface. The inherited row was icon-only, which
             // turned four distinct capabilities into four glyphs nobody could tell apart.
-            item {
+            item { Box(Modifier.padding(bottom = 12.dp)) {
                 // Re-checked on every resume: "Display over other apps" is granted in Settings,
                 // in another app, so a one-time check would leave this dead immediately after the
                 // user granted it.
@@ -1055,11 +1155,11 @@ fun NewHomePage(
                             ),
                         )
                 )
-            }
+            } }
             
 
             if (!hideKeepAlive) {
-                item(key = "keep-alive") {
+                item(key = "keep-alive") { Box(Modifier.padding(bottom = 12.dp)) {
                     SuggestionCard(
                         icon = Icons.Outlined.BatteryChargingFull,
                         title = stringResource(R.string.keep_alive_title),
@@ -1076,7 +1176,7 @@ fun NewHomePage(
                             hideKeepAlive = true
                         },
                     )
-                }
+                } }
             }
 
             // Recent Downloads Section - combines both active and completed.
@@ -1086,8 +1186,9 @@ fun NewHomePage(
             // still RUNNING does not. Hiding work in progress would leave the app looking idle
             // while it was busy, which is a different bug from the one the switch is for.
             val showCompletedRecent = showRecentSection && recentFiveDownloadsFiltered.isNotEmpty()
+            val lastRow = activeDownloads.size + (if (showCompletedRecent) recentFiveDownloadsFiltered.size else 0) - 1
             if (activeDownloads.isNotEmpty() || showCompletedRecent) {
-                item {
+                item { Box(Modifier.padding(bottom = 12.dp)) {
                     val failed =
                         activeDownloads.count { (_, state) ->
                             state.downloadState is Task.DownloadState.Error
@@ -1118,15 +1219,15 @@ fun NewHomePage(
                                 }
                             } else null,
                     )
-                }
+                } }
             }
             
             // Show active downloads first
             if (activeDownloads.isNotEmpty()) {
-                items(
+                itemsIndexed(
                     items = activeDownloads,
-                    key = { (task, _) -> task.id }
-                ) { (task, state) ->
+                    key = { _, (task, _) -> task.id }
+                ) { index, (task, state) ->
                     var showDetailsDialog by remember { mutableStateOf(false) }
                     var detailsTask by remember { mutableStateOf<Task?>(null) }
                     var detailsState by remember { mutableStateOf<Task.State?>(null) }
@@ -1135,6 +1236,12 @@ fun NewHomePage(
                     ActiveDownloadCard(
                         task = task,
                         state = state,
+                        shape = rowShape(index, lastRow),
+                        open = opened == task.id,
+                        onOpen = { opened = if (opened == task.id) null else task.id },
+                        selecting = picked.isNotEmpty(),
+                        selected = task.id in picked,
+                        onSelect = { picked = if (task.id in picked) picked - task.id else picked + task.id },
                         onAction = { action ->
                             view.slightHapticFeedback()
                             when (action) {
@@ -1144,6 +1251,10 @@ fun NewHomePage(
                                 UiAction.Resume -> downloader.resume(task)
                                 UiAction.Retry -> downloader.restart(task)
                                 UiAction.ShowPage -> onShowPage(task.url)
+                                UiAction.TakeOver -> {
+                                    downloader.cancel(task)
+                                    onShowPage(task.url)
+                                }
                                 UiAction.PickItems ->
                                     dialogViewModel.postAction(Action.PickItems(task.url, task.id))
                                 is UiAction.CopyErrorReport -> {
@@ -1229,34 +1340,14 @@ fun NewHomePage(
                 }
             }
             
-            // One card for the list, under the failures, never one per failure.
-            if (!hideRedDot && activeDownloads.any { it.second.downloadState is Task.DownloadState.Error }) {
-                item(key = "reddot") {
-                    SuggestionCard(
-                        icon = Icons.Outlined.TravelExplore,
-                        title = stringResource(R.string.reddot_title),
-                        text = stringResource(R.string.reddot_text),
-                        action = stringResource(R.string.reddot_action),
-                        onAction = { uriHandler.openUri(REDDOT_URL) },
-                        also = stringResource(R.string.peek_text),
-                        alsoLabel = stringResource(R.string.peek_label),
-                        alsoAction = stringResource(R.string.peek_action),
-                        onAlso = { uriHandler.openUri(PEEK_URL) },
-                        dismiss = stringResource(R.string.dont_show_again),
-                        onDismiss = {
-                            HIDE_REDDOT_CARD.updateBoolean(true)
-                            hideRedDot = true
-                        },
-                    )
-                }
-            }
-
             // Show recent completed downloads
             if (showCompletedRecent) {
-                items(
+                itemsIndexed(
                     items = recentFiveDownloadsFiltered,
-                    key = { it.id }
-                ) { downloadInfo ->
+                    key = { _, it -> it.id }
+                ) { at, downloadInfo ->
+                    val rowKey = "db${downloadInfo.id}"
+                    val index = activeDownloads.size + at
                     var showRecentDeleteDialog by remember { mutableStateOf(false) }
                     // Seeded from the preference so the last answer is the default, and kept in
                     // state so ticking it inside the dialog takes effect immediately.
@@ -1290,14 +1381,21 @@ fun NewHomePage(
 
                     SwipeToDismissBox(
                         state = dismissState,
-                        enableDismissFromEndToStart = true,
-                        enableDismissFromStartToEnd = true,
+                        enableDismissFromEndToStart = picked.isEmpty(),
+                        enableDismissFromStartToEnd = picked.isEmpty(),
                         backgroundContent = {
                             RecentSwipeBackground(target = dismissState.targetValue)
                         },
                     ) {
                     RecentDownloadCard(
                         downloadInfo = downloadInfo,
+                        shape = rowShape(index, lastRow),
+                        steps = stepsOf[downloadInfo.videoPath].orEmpty(),
+                        open = opened == rowKey,
+                        onOpen = { opened = if (opened == rowKey) null else rowKey },
+                        selecting = picked.isNotEmpty(),
+                        selected = rowKey in picked,
+                        onSelect = { picked = if (rowKey in picked) picked - rowKey else picked + rowKey },
                         refreshKey = lifecycleRefreshTrigger,
                         onClick = {
                             FileUtil.openFile(downloadInfo.videoPath) {
@@ -1420,7 +1518,7 @@ fun NewHomePage(
             
             // Bottom spacing
             if (showMascot) {
-                item { TrawlEndFish() }
+                item { Box(Modifier.padding(bottom = 12.dp)) { TrawlEndFish() } }
             }
 
             item {
@@ -1448,9 +1546,6 @@ fun NewHomePage(
         }
     }
 }
-
-private const val REDDOT_URL = "https://github.com/uukjtisa/reddot#installing-it"
-private const val PEEK_URL = "https://github.com/uukjtisa/peek"
 
 /**
  * What sits behind a Recent card mid-swipe.
@@ -1489,140 +1584,24 @@ private fun RecentSwipeBackground(target: SwipeToDismissBoxValue) {
     }
 }
 
+/** What a finished row's three dots hold. */
 @Composable
-fun RecentDownloadCard(
+private fun RecentMenuItems(
     downloadInfo: DownloadedVideoInfo,
-    onClick: () -> Unit,
+    video: Boolean,
     onShare: () -> Unit,
     onCopyLink: () -> Unit,
     onShowDetails: () -> Unit,
     onDelete: () -> Unit,
-    onHide: () -> Unit = {},
-    refreshKey: Int = 0,
-    modifier: Modifier = Modifier
+    onHide: () -> Unit,
+    onSaveAudio: () -> Unit,
+    close: () -> Unit,
 ) {
-    val isDarkTheme = LocalDarkTheme.current.isDarkTheme()
-    val isGradientDark = LocalGradientDarkMode.current
-    var showMenu by remember { mutableStateOf(false) }
-    var showSaveAudio by remember { mutableStateOf(false) }
-    if (showSaveAudio) SaveAudioSheet(downloadInfo) { showSaveAudio = false }
-    // Use produceState so fileExists is re-checked on every recomposition trigger (refreshKey
-    // changes on ON_RESUME), and also whenever the video path itself changes.
-    val fileExists by produceState(initialValue = java.io.File(downloadInfo.videoPath).exists(), key1 = downloadInfo.videoPath, key2 = refreshKey) {
-        value = java.io.File(downloadInfo.videoPath).exists()
-    }
-    val cardContext = LocalContext.current
-    val facts by produceState<FileFacts?>(null, downloadInfo.videoPath, refreshKey) {
-        value = withContext(Dispatchers.IO) { FileFacts.of(downloadInfo.videoPath) }
-    }
-
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .alpha(if (fileExists) 1f else 0.55f)
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isGradientDark && isDarkTheme) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            }
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Thumbnail
-            AsyncImage(
-                model = downloadInfo.thumbnailUrl,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(60.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentScale = ContentScale.Crop
-            )
-            
-            // Content
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = downloadInfo.videoTitle,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                
-                // Where it came from, and how it was fetched. The second is the point of this
-                // fork, so it should be visible on the card rather than only in the docs.
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    PlatformBadge(url = downloadInfo.videoUrl)
-                    ToolBadge(direct = wasDirect(downloadInfo.extractor))
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (fileExists) {
-                        Text(
-                            text = facts?.line(cardContext)?.ifBlank { null }
-                                ?: stringResource(R.string.completed),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isGradientDark && isDarkTheme) {
-                                LocalTrawlTokens.current.ok
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            },
-                            fontWeight = FontWeight.Medium
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Outlined.BrokenImage,
-                            contentDescription = null,
-                            modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                        Text(
-                            text = stringResource(R.string.file_unavailable),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
-                }
-            }
-            
-            // More button with dropdown menu
-            Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreVert,
-                        contentDescription = "More options",
-                        tint = MaterialTheme.colorScheme.secondary
-                    )
-                }
-                
-                DropdownMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false }
-                ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.details)) },
                         onClick = {
                             onShowDetails()
-                            showMenu = false
+                            close()
                         },
                         leadingIcon = {
                             Icon(
@@ -1632,12 +1611,12 @@ fun RecentDownloadCard(
                             )
                         }
                     )
-                    if (fileExists && facts?.kind == MediaKind.VIDEO) {
+                    if (video) {
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.save_as_audio)) },
                             onClick = {
-                                showSaveAudio = true
-                                showMenu = false
+                                onSaveAudio()
+                                close()
                             },
                             leadingIcon = {
                                 Icon(
@@ -1652,7 +1631,7 @@ fun RecentDownloadCard(
                         text = { Text(stringResource(R.string.share)) },
                         onClick = {
                             onShare()
-                            showMenu = false
+                            close()
                         },
                         leadingIcon = {
                             Icon(
@@ -1666,7 +1645,7 @@ fun RecentDownloadCard(
                         text = { Text(stringResource(R.string.copy_link)) },
                         onClick = {
                             onCopyLink()
-                            showMenu = false
+                            close()
                         },
                         leadingIcon = {
                             Icon(
@@ -1676,12 +1655,12 @@ fun RecentDownloadCard(
                             )
                         }
                     )
-                    OpenLinkMenuItem(downloadInfo.videoUrl) { showMenu = false }
+                    OpenLinkMenuItem(downloadInfo.videoUrl) { close() }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.hide)) },
                         onClick = {
                             onHide()
-                            showMenu = false
+                            close()
                         },
                         leadingIcon = {
                             Icon(
@@ -1695,7 +1674,7 @@ fun RecentDownloadCard(
                         text = { Text(stringResource(R.string.delete)) },
                         onClick = {
                             onDelete()
-                            showMenu = false
+                            close()
                         },
                         leadingIcon = {
                             Icon(
@@ -1705,349 +1684,87 @@ fun RecentDownloadCard(
                             )
                         }
                     )
-                }
-            }
-        }
-    }
 }
 
-
 @Composable
-fun ActiveDownloadCard(
-    task: Task,
-    state: Task.State,
-    onAction: (UiAction) -> Unit,
-    modifier: Modifier = Modifier
+fun RecentDownloadCard(
+    downloadInfo: DownloadedVideoInfo,
+    onClick: () -> Unit,
+    onShare: () -> Unit,
+    onCopyLink: () -> Unit,
+    onShowDetails: () -> Unit,
+    onDelete: () -> Unit,
+    onHide: () -> Unit = {},
+    refreshKey: Int = 0,
+    shape: Shape = MaterialTheme.shapes.large,
+    steps: List<DownloadStep> = emptyList(),
+    open: Boolean = false,
+    onOpen: () -> Unit = {},
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onSelect: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
-    val isDarkTheme = LocalDarkTheme.current.isDarkTheme()
-    val isGradientDark = LocalGradientDarkMode.current
-    var showMenu by remember { mutableStateOf(false) }
-    
-    val downloadState = state.downloadState
-    val needsPick = (downloadState as? Task.DownloadState.Error)?.pick == true
-    val progress = when (downloadState) {
-        is Task.DownloadState.Running -> downloadState.progress
-        is Task.DownloadState.Paused -> downloadState.progress ?: -1f
-        is Task.DownloadState.Canceled -> downloadState.progress ?: -1f
-        else -> 0f
+    var showSaveAudio by remember { mutableStateOf(false) }
+    if (showSaveAudio) SaveAudioSheet(downloadInfo) { showSaveAudio = false }
+    // Looked at again on every return to the screen: files are moved and deleted behind our back.
+    val fileExists by produceState(initialValue = File(downloadInfo.videoPath).exists(), key1 = downloadInfo.videoPath, key2 = refreshKey) {
+        value = withContext(Dispatchers.IO) { File(downloadInfo.videoPath).exists() }
     }
-    
-    // Parse progress text to determine download phase
-    val progressText = if (downloadState is Task.DownloadState.Running) downloadState.progressText else ""
-    val context = androidx.compose.ui.platform.LocalContext.current
-    
-    // Track download state: format info -> video download -> audio download -> merging
-    var hasSeenFormatInfo by remember { mutableStateOf(false) }
-    var hasSeenVideoComplete by remember { mutableStateOf(false) }
-    var currentPhase by remember { mutableStateOf("downloading") }
-    
-    // Determine phase based on progressText patterns
-    // NOTE: DownloaderV2 strips the "[download] " prefix before storing progressText,
-    // so download progress lines look like "45.3% of 10.00MiB at 2.50MiB/s ETA 00:03"
-    // or "100% of 10.00MiB in 00:04". We detect them by looking for the % sign with digits.
-    val downloadPhase = when {
-        // Merging phase — [Merger] prefix is NOT stripped
-        progressText.contains("[Merger]", ignoreCase = true) ||
-        progressText.contains("Merging formats", ignoreCase = true) -> {
-            currentPhase = "merging"
-            hasSeenVideoComplete = false
-            hasSeenFormatInfo = false
-            "merging"
-        }
-        // Format info line — [info] prefix is NOT stripped
-        progressText.contains("[info]", ignoreCase = true) && progressText.contains("format", ignoreCase = true) -> {
-            hasSeenFormatInfo = true
-            hasSeenVideoComplete = false
-            currentPhase = "downloading"
-            "downloading"
-        }
-        // Download progress lines — "[download]" prefix stripped; match % pattern instead
-        progressText.matches(Regex("""^\d+(\.\d+)?%.*""")) || progressText.contains("% of ") -> {
-            when {
-                // 100% completion — video stream done, audio stream is next
-                (progressText.startsWith("100%") || progressText.contains("100% of ")) && !hasSeenVideoComplete -> {
-                    hasSeenVideoComplete = true
-                    currentPhase = "video"
-                    "video"
-                }
-                // After video complete, any download progress is the audio stream
-                hasSeenVideoComplete -> {
-                    currentPhase = "audio"
-                    "audio"
-                }
-                // Before any 100% seen, first stream is always video
-                hasSeenFormatInfo -> {
-                    currentPhase = "video"
-                    "video"
-                }
-                else -> {
-                    currentPhase = "downloading"
-                    "downloading"
-                }
-            }
-        }
-        // Post-download file operations — maintain current phase
-        progressText.contains("Deleting original file", ignoreCase = true) ||
-        progressText.contains("[Metadata]", ignoreCase = true) ||
-        progressText.contains("[MoveFiles]", ignoreCase = true) -> {
-            currentPhase
-        }
-        // yt-dlp re-outputs [youtube] / "Downloading webpage" lines between streams.
-        // In Running state we are always downloading (FetchingInfo state handles the fetch phase).
-        progressText.contains("[youtube]", ignoreCase = true) ||
-        progressText.contains("Downloading webpage", ignoreCase = true) ||
-        progressText.contains("Downloading player", ignoreCase = true) -> {
-            if (hasSeenVideoComplete) {
-                // yt-dlp is initializing the second (audio) stream
-                currentPhase = "audio"
-                "audio"
-            } else {
-                currentPhase  // Maintain current phase — never show "fetching" while running
-            }
-        }
-        else -> currentPhase
+    val context = LocalContext.current
+    val facts by produceState<FileFacts?>(null, downloadInfo.videoPath, refreshKey) {
+        value = withContext(Dispatchers.IO) { FileFacts.of(downloadInfo.videoPath) }
     }
-    
-    // Waiting between tries is not the same as waiting for a turn.
-    val tryNumber = koinInject<DownloaderV2>().retryAttempt(task)
-    val statusText = when (downloadState) {
-        is Task.DownloadState.Running -> {
-            val pct = if (progress >= 0) " ${(progress * 100).toInt()}%" else ""
-            when (downloadPhase) {
-                "merging" -> stringResource(R.string.status_merging)
-                "video"   -> "Downloading video...$pct"
-                "audio"   -> "Downloading audio...$pct"
-                "fetching" -> stringResource(R.string.fetching_info)
-                else -> if (progress >= 0) "Downloading... ${(progress * 100).toInt()}%"
-                        else stringResource(R.string.status_downloading)
-            }
+    val method = methodName(methodOf(downloadInfo.extractor))
+    // The size is under the arrow, where there is room for it.
+    val line =
+        if (!fileExists) stringResource(R.string.file_unavailable)
+        else listOfNotNull(platformLabel(downloadInfo.videoUrl), method, facts?.short(context, size = steps.isEmpty())?.ifBlank { null }).joinToString(" \u00b7 ")
+    val told =
+        steps.map {
+            val bytes = facts?.bytes ?: 0L
+            if (it.id == DownloadStep.Id.SAVE && it.note.isEmpty() && bytes > 0) it.copy(note = Formatter.formatShortFileSize(context, bytes)) else it
         }
-        is Task.DownloadState.Paused -> if (progress >= 0) stringResource(R.string.status_paused) + " ${(progress * 100).toInt()}%" else stringResource(R.string.status_paused)
-        is Task.DownloadState.Canceled -> stringResource(R.string.status_canceled)
-        is Task.DownloadState.Error ->
-            shortReason(downloadState.message)?.replaceFirstChar { it.uppercase() }
-                ?: stringResource(R.string.download_error)
-        is Task.DownloadState.Completed -> stringResource(R.string.completed) + " 100%"
-        is Task.DownloadState.FetchingInfo -> stringResource(R.string.fetching_info)
-        // Idle = waiting for a download slot to open; ReadyWithInfo = info fetched, waiting to start
-        Task.DownloadState.Idle,
-        Task.DownloadState.ReadyWithInfo ->
-            if (tryNumber > 0) stringResource(R.string.retrying_count, tryNumber)
-            else stringResource(R.string.queue_status)
-        else -> ""
-    }
-    
-    val statusColor = when (downloadState) {
-        is Task.DownloadState.Running -> if (isGradientDark && isDarkTheme) {
-            MaterialTheme.colorScheme.primaryContainer
-        } else {
-            MaterialTheme.colorScheme.primary
-        }
-        is Task.DownloadState.Paused -> LocalTrawlTokens.current.warn
-        is Task.DownloadState.Canceled -> LocalTrawlTokens.current.bad
-        is Task.DownloadState.Error -> LocalTrawlTokens.current.bad
-        is Task.DownloadState.Completed -> LocalTrawlTokens.current.ok
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    DownloadRow(
+        title = downloadInfo.videoTitle,
+        line = AnnotatedString(line),
+        lineColor = if (fileExists) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+        picture = downloadInfo.thumbnailUrl.ifBlank { null },
+        faded = !fileExists,
+        shape = shape,
+        onClick = if (selecting) onSelect else onClick,
+        onLongClick = onSelect,
+        selecting = selecting,
+        selected = selected,
+        steps = told,
+        open = open,
+        onOpen = onOpen,
+        modifier = modifier,
+        menu = { close ->
+            RecentMenuItems(
+                downloadInfo, fileExists && facts?.kind == MediaKind.VIDEO,
+                onShare, onCopyLink, onShowDetails, onDelete, onHide, { showSaveAudio = true }, close,
+            )
+        },
+    )
+}
 
-    // Parse speed and ETA from yt-dlp progressText.
-    // Example line: "45.3% of 10.00MiB at 2.50MiB/s ETA 00:03"
-    val speedEtaText = if (downloadState is Task.DownloadState.Running && progressText.isNotEmpty()) {
-        val speed = Regex("""at\s+([\d.]+\s*\S+/s)""").find(progressText)?.groupValues?.get(1)
-        val eta = Regex("""ETA\s+(\d+:\d+)""").find(progressText)?.groupValues?.get(1)
-        when {
-            speed != null && eta != null -> "$speed  •  ETA $eta"
-            speed != null -> speed
-            eta != null -> "ETA $eta"
-            else -> null
-        }
-    } else null
-    
-    Card(
-        // Slow glow while the task is actually running. Suppressed the moment it is not, so a
-        // paused or failed card sits still and the motion means "this is working".
-        modifier =
-            modifier
-                .breathe(
-                    live = downloadState is Task.DownloadState.Running,
-                    shape = RoundedCornerShape(16.dp),
-                )
-                .fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isGradientDark && isDarkTheme) {
-                MaterialTheme.colorScheme.surfaceVariant
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            }
-        )
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Thumbnail
-                state.videoInfo?.thumbnail?.let { thumbnailUrl ->
-                    AsyncImage(
-                        model = thumbnailUrl,
-                        contentDescription = null,
-                        modifier = Modifier
-                            .size(60.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                        contentScale = ContentScale.Crop
-                    )
-                } ?: Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.VideoLibrary,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                
-                // Content
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable(enabled = needsPick) { onAction(UiAction.PickItems) }
-                        .padding(start = 12.dp, end = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = state.viewState.title,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = statusColor,
-                            fontWeight = FontWeight.Medium
-                        )
-                        
-                        // Show Queue badge for Idle or ReadyWithInfo tasks
-                        if (tryNumber == 0 && (downloadState is Task.DownloadState.Idle || downloadState is Task.DownloadState.ReadyWithInfo)) {
-                            androidx.compose.material3.Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = if (isGradientDark && isDarkTheme) {
-                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.3f)
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                }
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.queue_status),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isGradientDark && isDarkTheme) {
-                                        MaterialTheme.colorScheme.secondary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSecondaryContainer
-                                    },
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                    }
-
-                    // Nothing could read it, but the person can open the page and press play themselves.
-                    if (
-                        downloadState is Task.DownloadState.Error &&
-                            !needsPick &&
-                            task.url.startsWith("http") &&
-                            !PageWatchRules.isYouTubePage(task.url)
-                    ) {
-                        TextButton(
-                            onClick = { onAction(UiAction.ShowPage) },
-                            contentPadding = PaddingValues(horizontal = 8.dp),
-                        ) {
-                            Text(stringResource(R.string.page_show))
-                        }
-                    }
-
-                    // Speed + ETA line — only shown during active download
-                    if (speedEtaText != null) {
-                        Text(
-                            text = speedEtaText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-                
-                // Pause/Resume action button
-                if (downloadState is Task.DownloadState.Running) {
-                    IconButton(
-                        onClick = { onAction(UiAction.Pause) },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Pause,
-                            contentDescription = stringResource(R.string.pause),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                
-                if (downloadState is Task.DownloadState.Paused) {
-                    IconButton(
-                        onClick = { onAction(UiAction.Resume) },
-                        modifier = Modifier.size(40.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.PlayArrow,
-                            contentDescription = stringResource(R.string.resume),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-                
-                // More button with dropdown menu
-                Box(modifier = Modifier.wrapContentSize(Alignment.TopEnd)) {
-                    IconButton(onClick = { showMenu = true }) {
-                        Icon(
-                            imageVector = Icons.Outlined.MoreVert,
-                            contentDescription = "More options",
-                            tint = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                    
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false }
-                    ) {
-                        val downloadState = state.downloadState
-                        
+/** What a row's three dots hold while its download is running, waiting or has failed. */
+@Composable
+private fun ActiveMenuItems(
+    task: Task,
+    downloadState: Task.DownloadState,
+    needsPick: Boolean,
+    onAction: (UiAction) -> Unit,
+    close: () -> Unit,
+) {
                         // Pause option for running downloads
                         if (downloadState is Task.DownloadState.Running) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.pause)) },
                                 onClick = {
                                     onAction(UiAction.Pause)
-                                    showMenu = false
+                                    close()
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -2065,7 +1782,7 @@ fun ActiveDownloadCard(
                                 text = { Text(stringResource(R.string.resume)) },
                                 onClick = {
                                     onAction(UiAction.Resume)
-                                    showMenu = false
+                                    close()
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -2083,7 +1800,7 @@ fun ActiveDownloadCard(
                                 text = { Text(stringResource(R.string.pick_items)) },
                                 onClick = {
                                     onAction(UiAction.PickItems)
-                                    showMenu = false
+                                    close()
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -2101,7 +1818,7 @@ fun ActiveDownloadCard(
                                 text = { Text(stringResource(R.string.retry)) },
                                 onClick = {
                                     onAction(UiAction.Retry)
-                                    showMenu = false
+                                    close()
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -2125,7 +1842,7 @@ fun ActiveDownloadCard(
                                 text = { Text(stringResource(R.string.cancel)) },
                                 onClick = {
                                     onAction(UiAction.Cancel)
-                                    showMenu = false
+                                    close()
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -2142,7 +1859,7 @@ fun ActiveDownloadCard(
                             text = { Text(stringResource(R.string.copy_link)) },
                             onClick = {
                                 onAction(UiAction.CopyVideoURL)
-                                showMenu = false
+                                close()
                             },
                             leadingIcon = {
                                 Icon(
@@ -2152,7 +1869,7 @@ fun ActiveDownloadCard(
                                 )
                             }
                         )
-                        OpenLinkMenuItem(task.url) { showMenu = false }
+                        OpenLinkMenuItem(task.url) { close() }
                         
                         // Copy the report straight out of the menu. Reporting a failure
                         // should not require opening a sheet first and hunting for a button.
@@ -2161,7 +1878,7 @@ fun ActiveDownloadCard(
                                 text = { Text(stringResource(R.string.copy_error_report)) },
                                 onClick = {
                                     onAction(UiAction.CopyErrorReport(downloadState.throwable))
-                                    showMenu = false
+                                    close()
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -2182,7 +1899,7 @@ fun ActiveDownloadCard(
                                 text = { Text(stringResource(R.string.details)) },
                                 onClick = {
                                     onAction(UiAction.ShowDetails)
-                                    showMenu = false
+                                    close()
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -2200,7 +1917,7 @@ fun ActiveDownloadCard(
                                 text = { Text(stringResource(R.string.delete)) },
                                 onClick = {
                                     onAction(UiAction.Delete)
-                                    showMenu = false
+                                    close()
                                 },
                                 leadingIcon = {
                                     Icon(
@@ -2211,42 +1928,124 @@ fun ActiveDownloadCard(
                                 }
                             )
                         }
-                    }
-                }
-            }
-            
-            // Progress bar for active and paused downloads
-            if (downloadState is Task.DownloadState.Running || downloadState is Task.DownloadState.Paused) {
-                val barColor = when (downloadState) {
-                    is Task.DownloadState.Paused -> LocalTrawlTokens.current.warn
-                    else -> if (isGradientDark && isDarkTheme) MaterialTheme.colorScheme.primaryContainer
-                            else MaterialTheme.colorScheme.primary
-                }
-                if (progress >= 0) {
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        // The sweep goes on the determinate bar only: an indeterminate bar is
-                        // already in constant motion, and a second moving highlight on top of it
-                        // reads as two unrelated things happening.
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .progressSweep(
-                                    error = downloadState is Task.DownloadState.Error
-                                ),
-                        color = barColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    )
-                } else {
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = barColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                    )
-                }
-            }
-        }
-    }
 }
+
+@Composable
+fun ActiveDownloadCard(
+    task: Task,
+    state: Task.State,
+    onAction: (UiAction) -> Unit,
+    shape: Shape = MaterialTheme.shapes.large,
+    open: Boolean = false,
+    onOpen: () -> Unit = {},
+    selecting: Boolean = false,
+    selected: Boolean = false,
+    onSelect: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalTrawlTokens.current
+    val scheme = MaterialTheme.colorScheme
+    val downloadState = state.downloadState
+    val steps = state.steps
+    val error = downloadState as? Task.DownloadState.Error
+    val needsPick = error?.pick == true
+    val method = DownloadSteps.methodOf(steps)?.let { methodName(it) }
+    // Waiting between tries is not the same as waiting for a turn.
+    val tryNumber = koinInject<DownloaderV2>().retryAttempt(task)
+    val running = downloadState is Task.DownloadState.Running || downloadState is Task.DownloadState.FetchingInfo
+    val status =
+        when (downloadState) {
+            is Task.DownloadState.Running,
+            is Task.DownloadState.FetchingInfo -> stringResource(R.string.status_downloading)
+            is Task.DownloadState.Paused -> stringResource(R.string.status_paused)
+            is Task.DownloadState.Canceled -> stringResource(R.string.status_canceled)
+            is Task.DownloadState.Error ->
+                shortReason(downloadState.message)?.replaceFirstChar { it.uppercase() }
+                    ?: failedAt(steps)
+                    ?: stringResource(R.string.download_error)
+            is Task.DownloadState.Completed -> stringResource(R.string.completed)
+            Task.DownloadState.Idle,
+            Task.DownloadState.ReadyWithInfo ->
+                if (tryNumber > 0) stringResource(R.string.retrying_count, tryNumber) else stringResource(R.string.queue_status)
+        }
+    val progress =
+        when (downloadState) {
+            is Task.DownloadState.Running -> downloadState.progress.coerceIn(-1f, 1f)
+            is Task.DownloadState.Paused -> downloadState.progress ?: 0f
+            else -> null
+        }
+    // "45.3% of 10.00MiB at 2.50MiB/s ETA 00:03" is said under the step that is doing it.
+    val told =
+        steps.map {
+            val text = (downloadState as? Task.DownloadState.Running)?.progressText.orEmpty()
+            if (it.id == DownloadStep.Id.DOWNLOAD && it.at == DownloadStep.At.NOW) it.copy(note = speedOf(text)) else it
+        }
+    // Nothing could read it, but the person can open the page and press play themselves.
+    val canOpenPage = task.url.startsWith("http") && !PageWatchRules.isYouTubePage(task.url)
+    DownloadRow(
+        title = state.viewState.title,
+        line = AnnotatedString(if (running && method != null) "$status \u00b7 $method" else status),
+        lineColor =
+            when (downloadState) {
+                is Task.DownloadState.Paused -> tokens.warn
+                is Task.DownloadState.Canceled, is Task.DownloadState.Error -> tokens.bad
+                is Task.DownloadState.Completed -> tokens.ok
+                is Task.DownloadState.Running, is Task.DownloadState.FetchingInfo -> scheme.primary
+                else -> scheme.onSurfaceVariant
+            },
+        picture = state.videoInfo?.thumbnail ?: state.viewState.thumbnailUrl,
+        shape = shape,
+        onClick = {
+            when {
+                selecting -> onSelect()
+                needsPick -> onAction(UiAction.PickItems)
+                steps.isNotEmpty() -> onOpen()
+            }
+        },
+        onLongClick = onSelect,
+        selecting = selecting,
+        selected = selected,
+        progress = progress,
+        paused = downloadState is Task.DownloadState.Paused,
+        steps = told,
+        open = open,
+        onOpen = onOpen,
+        modifier = modifier,
+        below =
+            if (error != null && !needsPick && canOpenPage) {
+                {
+                    Text(
+                        stringResource(R.string.page_show),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.primary,
+                        modifier = Modifier.clickable { onAction(UiAction.ShowPage) }.padding(vertical = 4.dp),
+                    )
+                }
+            } else null,
+        action = {
+            when {
+                downloadState is Task.DownloadState.Running -> RowAction(Icons.Outlined.Pause, stringResource(R.string.pause), { onAction(UiAction.Pause) })
+                downloadState is Task.DownloadState.Paused -> RowAction(Icons.Outlined.PlayArrow, stringResource(R.string.resume), { onAction(UiAction.Resume) })
+                // The hidden browser is at it. Somebody who does it by hand may well be quicker.
+                downloadState is Task.DownloadState.FetchingInfo && DownloadSteps.methodOf(steps) == DownloadMethod.REDDOT && canOpenPage ->
+                    RowAction(Icons.Outlined.Language, stringResource(R.string.row_open_page), { onAction(UiAction.TakeOver) })
+                needsPick -> RowAction(Icons.Outlined.Checklist, stringResource(R.string.pick_items), { onAction(UiAction.PickItems) })
+                error != null || downloadState is Task.DownloadState.Canceled ->
+                    RowAction(Icons.Outlined.Refresh, stringResource(R.string.retry), { onAction(UiAction.Retry) })
+            }
+        },
+        menu = { close -> ActiveMenuItems(task, downloadState, needsPick, onAction, close) },
+    )
+}
+
+/** Speed and time left, out of yt-dlp's progress line. */
+private fun speedOf(text: String): String {
+    val size = Regex("""of\s+~?\s*([\d.]+\s*\w+)""").find(text)?.groupValues?.get(1)
+    val speed = Regex("""at\s+([\d.]+\s*\S+/s)""").find(text)?.groupValues?.get(1)
+    val eta = Regex("""ETA\s+(\d+:\d+(:\d+)?)""").find(text)?.groupValues?.get(1)
+    return listOfNotNull(size, speed, eta?.let { "ETA $it" }).joinToString(" \u00b7 ")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadDetailsDialog(

@@ -91,6 +91,8 @@ data class Task(
         val downloadState: DownloadState,
         val videoInfo: VideoInfo?,
         val viewState: ViewState,
+        /** What was tried and how it went, see [StepLog]. */
+        val steps: List<DownloadStep> = emptyList(),
     )
 
     @Serializable

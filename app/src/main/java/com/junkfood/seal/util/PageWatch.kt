@@ -2,6 +2,8 @@ package com.junkfood.seal.util
 
 // NEW FILE (Trawl project, 2026-12-22). Not inherited from upstream.
 
+import com.junkfood.seal.download.DownloadStep.Id
+import com.junkfood.seal.download.StepLog
 import android.annotation.SuppressLint
 import android.app.Presentation
 import android.content.Context
@@ -123,11 +125,19 @@ internal object PageWatch {
         if (Looper.myLooper() == Looper.getMainLooper()) return null
         remembered(url)?.let { return it }
         val started = SystemClock.elapsedRealtime()
-        val media = runCatching { Visit(url).run()?.let(::choose) }
+        val media = runCatching {
+                val page = Visit(url).run()
+                if (page != null) StepLog.on(Id.CHECK)
+                page?.let(::choose)
+            }
             .onFailure { TrawlLog.w("$TAG: ${it.javaClass.simpleName} ${it.message}") }
             .getOrNull()
         val took = (SystemClock.elapsedRealtime() - started) / 1000
         TrawlLog.i("$TAG: ${if (media == null) "nothing" else "found ${media.variants.size} qualities"} after ${took}s")
+        media?.let { m ->
+            val tall = m.variants.maxOf { it.height }
+            StepLog.ended(if (tall > 0) "${tall}p" else "")
+        }
         if (media == null) misses[url] = System.currentTimeMillis()
         else hits[url] = System.currentTimeMillis() to media
         return media
@@ -255,6 +265,8 @@ internal object PageWatch {
     // ---------------------------------------------------------------- the visit
 
     private class Visit(private val url: String) {
+        /** The page is driven on the main thread, for a download that waits on another. */
+        private val task = StepLog.task
         private val main = Handler(Looper.getMainLooper())
         private val done = CountDownLatch(1)
         private val hints = LinkedHashMap<String, Hint>()
@@ -278,6 +290,7 @@ internal object PageWatch {
 
         fun run(): Page? {
             val script = agentScript()
+            StepLog.on(Id.OPEN_PAGE)
             main.post {
                 runCatching { open(script) }
                     .onFailure {
@@ -366,6 +379,10 @@ internal object PageWatch {
                 done.countDown()
                 return
             }
+            when (m["did"].text) {
+                "clear" -> StepLog.on(Id.CLEAR_PAGE, task = task)
+                "press" -> if (playingSince == 0L) StepLog.on(Id.PRESS_PLAY, task = task)
+            }
             if (m["src"] == null) return
             val heard =
                 Player(
@@ -377,7 +394,10 @@ internal object PageWatch {
             val known = player
             if (known == null || heard.area >= known.area || heard.frame == known.frame) player = heard
             if ((m["playing"].text?.toDoubleOrNull() ?: 0.0) > 0) {
-                if (playingSince == 0L) playingSince = SystemClock.elapsedRealtime()
+                if (playingSince == 0L) {
+                    playingSince = SystemClock.elapsedRealtime()
+                    StepLog.on(Id.FOUND, task = task)
+                }
             }
         }
 
@@ -429,6 +449,7 @@ internal object PageWatch {
             // Shares of the page's width and height, so that its own idea of a pixel does not matter.
             Regex("""\[([\d.]+),([\d.]+)]""").findAll(unquote(answer).orEmpty()).take(2).forEachIndexed { i, m ->
                 taps++
+                if (playingSince == 0L) StepLog.on(Id.PRESS_PLAY, task = task)
                 val x = (m.groupValues[1].toFloatOrNull() ?: return@forEachIndexed) * view.width
                 val y = (m.groupValues[2].toFloatOrNull() ?: return@forEachIndexed) * view.height
                 main.postDelayed({ if (web != null) touch(view, x, y) }, i * 800L)

@@ -158,15 +158,29 @@ is no video rather than a likely one. If there are several and no telling, the c
 
 ### In sight
 
-"Show me the page" on a failed card opens the same page for the person to use: a check for humans, an
-age gate and a sign-in are theirs to pass. `PageCatch` listens the same way and presses nothing.
-Playing the video is what makes it show up in the bar below.
+"Show me the page" on a failed card opens the same page in Trawl's browser (`browser/BrowserTabs`), for
+the person to use: a check for humans, an age gate and a sign-in are theirs to pass. `PageCatch` listens
+the same way and presses nothing. Playing the video is what makes it show up in the bar below.
+
+### RedDot
+
+The panel over that bar is RedDot, running its own code. `RedDotHost` keeps one unseen page for its
+worker, `native/reddot/host.js` answers what it asks of a browser (messages, storage, tabs, downloads),
+and `native/reddot/page.js` is its agent in every page. A direct copy goes to Trawl's own queue; a
+recording is written by `RedDotFiles`. To take a newer RedDot:
+
+    node tools/build_reddot.mjs --reddot <RedDot checkout>/extension --esbuild <folder with esbuild>
+
+### The steps
+
+`StepLog` is told what is being tried, from the place that tries it, and the queue keeps the list with
+the download. A resolver with more than one way to a site wraps each in `StepLog.route("name") { ... }`.
 
 ### Adverts
 
 `PageShield` refuses adverts and trackers on both, using Brave's engine (`native/shield`) and the usual
-public filter lists, which the phone fetches and renews every four days. A single site can be switched
-off from its page. The native library is built with `tools/build_shield.py`.
+public filter lists, which the phone fetches and renews every four days. It has four levels, one for all
+sites and one for a site of its own (`ShieldState`). The native library is built with `tools/build_shield.py`.
 
 ### What it cannot do
 

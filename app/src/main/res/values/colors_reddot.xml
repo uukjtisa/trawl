@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- NEW FILE (Trawl project, 2026-12-23). RedDot's and Peek's own colours, for where they show themselves. -->
+<resources>
+    <color name="reddot_red">#E5484D</color>
+    <color name="reddot_ink">#15171C</color>
+    <color name="reddot_deep">#3A161B</color>
+    <color name="reddot_menu">#262A32</color>
+    <color name="reddot_dim">#A9B1BD</color>
+    <color name="reddot_tick">#FF8A8D</color>
+    <color name="peek_mint">#5EEAD4</color>
+    <color name="peek_teal">#12857B</color>
+    <color name="peek_mid">#0B3F3A</color>
+    <color name="peek_deep">#0A2422</color>
+    <color name="peek_menu">#124F49</color>
+    <color name="peek_dim">#B7D6D1</color>
+    <color name="peek_on_mint">#06201B</color>
+</resources>

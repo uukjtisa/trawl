@@ -185,8 +185,13 @@ step to the Kotlin function that implements it, so the two cannot quietly drift 
 - **Downloads that keep going** when you leave the app, and pick up again if the system closes it.
 - **Failed downloads try again by themselves**, three times unless you choose another number.
 - **Open a post in its own app** or your browser, from the three dots on any card or link.
-- **Show me the page.** When nothing could read a link, open it inside Trawl, get past whatever is in
-  the way, and press play. The video shows up below with a Download button. Ads are blocked there.
+- **A small browser for catching media**, in the side bar. Press play on a page and its video shows up
+  below with a Download button. **RedDot** is built in: it catches a site's own video while it plays,
+  records what can't be caught, trims, and saves sound and pictures. **Peek Shield** keeps the ads out,
+  at four levels, for every site or just one. Eight tabs, bookmarks and a history, and no settings.
+- **Show me the page.** When nothing could read a link, that browser opens it, so you can get past
+  whatever is in the way.
+- **Every download shows its steps**: which method it tried, what each one answered, and where it stopped.
 - **A picker for posts with several items.** Choose the pictures and clips, save them as files, or
   make a slideshow video with the post's song. One photo works too.
 - **Audio, properly.** M4A without re-encoding, or MP3, Opus and OGG at the bitrate you choose, with
@@ -299,6 +304,7 @@ full.
 | **[Seal Plus](https://github.com/MaheshTechnicals/Sealplus)** by MaheshTechnicals | Carried the project forward when the original went quiet |
 | **[FFmpeg](https://ffmpeg.org/)** | Media post-processing |
 | **[adblock-rust](https://github.com/brave/adblock-rust)** by Brave, **[uBlock Origin](https://github.com/gorhill/uBlock)** by Raymond Hill, **[EasyList](https://easylist.to)** | The ad blocking on pages Trawl opens |
+| **[RedDot](https://github.com/uukjtisa/reddot)** by the same author, with **[Mediabunny](https://mediabunny.dev)** | Catching and recording in the browser |
 | **[FixTweet](https://github.com/FixTweet/FixTweet)**, **[vxTwitter](https://github.com/dylanpdx/BetterTwitFix)** | The public mirrors Trawl falls back to for restricted X posts |
 | **[vxReddit](https://github.com/dylanpdx/vxReddit)**, **[TikWM](https://www.tikwm.com/)** | The same, for Reddit and TikTok |
 

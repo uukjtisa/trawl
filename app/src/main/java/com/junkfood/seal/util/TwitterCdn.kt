@@ -29,6 +29,7 @@ package com.junkfood.seal.util
 // behaviour we had before rather than a broken download. If X changes it, delete this file and
 // its toggle together.
 
+import com.junkfood.seal.download.StepLog
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
@@ -186,9 +187,9 @@ object TwitterCdn {
      * X, then the two mirrors. See the file header for why X goes first.
      */
     private fun fetch(id: String): TweetMedia? =
-        XGuest.tweet(id)?.let { read(it, id) }
-            ?: fetchViaMirror(id)
-            ?: XMirror.tweet(id)?.let { read(it, id) }
+        StepLog.route("X") { XGuest.tweet(id)?.let { read(it, id) } }
+            ?: StepLog.route("FixTweet") { fetchViaMirror(id) }
+            ?: StepLog.route("vxTwitter") { XMirror.tweet(id)?.let { read(it, id) } }
 
     private fun read(root: JsonObject, id: String): TweetMedia? {
 

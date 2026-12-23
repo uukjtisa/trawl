@@ -1,0 +1,257 @@
+<!doctype html>
+<!-- RedDot · Copyright (C) 2026 Niccc2007 · GPL-3.0-only with additional terms (ADDITIONAL-TERMS.md) -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RedDot</title>
+  <link rel="stylesheet" href="dock.css">
+  <link rel="stylesheet" href="../kit/call.css">
+  <script>window.REDDOT_VERSION = '1.4.3';</script>
+  <script src="../host.js"></script>
+  <link rel="stylesheet" href="../trawl.css">
+  <script type="module" src="dock.js"></script>
+  <script type="module" src="../dock-trawl.js"></script>
+</head>
+<body>
+  <!-- A 100px ruler: sizes are measured against it, whatever the zoom. -->
+  <div id="probe" class="probe" aria-hidden="true"></div>
+
+  <section id="win" class="win">
+    <header id="wbar" class="wbar" title="Drag to move · double-click: back to the default place">
+      <span id="logo" class="logo"></span>
+      <span class="title">RedDot - Trawl</span>
+      <span id="count" class="count" hidden></span>
+      <span class="sp"></span>
+      <button id="muteBtn" class="icon mute" hidden><svg class="snd" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2.5 6h2.5L8.5 3v10L5 10H2.5z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4"/></svg><svg class="off" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2.5 6h2.5L8.5 3v10L5 10H2.5z"/><path d="M11 6l3.5 4M14.5 6L11 10"/></svg></button>
+      <button id="hovBtn" class="icon hovbtn" title="Hover mode: catch previews"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5"/><path d="M8 1v3M8 12v3M1 8h3M12 8h3"/><circle cx="8" cy="8" r="1" fill="currentColor"/></svg></button>
+      <button id="hubBtn" class="icon" title="Open the hub (history, settings)"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/><rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg></button>
+      <button id="minBtn" class="icon" title="Minimise to a pill"><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.8"><path d="M3 7h8"/></svg></button>
+      <button id="close" class="icon" title="Hide dock (recording keeps going)"><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.8"><path d="M3.5 3.5l7 7M10.5 3.5l-7 7"/></svg></button>
+    </header>
+
+    <div id="hoverbar" class="hoverbar" hidden>
+      <div class="row">
+        <b class="pc-only">HOVER MODE</b><b class="ph-only">CATCH MODE</b>
+        <span class="sub pc-only grow">catching previews</span><span class="sub ph-only grow">press and hold a preview</span>
+        <span class="sub pc-only">grab</span><span id="grabKey" class="kbd pc-only">Alt+Shift+D</span>
+      </div>
+      <div class="chips"><button id="chipHold" class="chip">Hold the preview</button><button id="chipAuto" class="chip">Auto-record</button></div>
+    </div>
+
+    <div id="scroll" class="scroll">
+      <!-- A live call in this tab: one card for all of it (call.js). -->
+      <section id="callSec" class="callsec" hidden>
+        <div class="sec"><span class="sec-t">Call on this page</span></div>
+        <div class="cards"><div id="callCard" class="card open">
+          <button id="callHead" class="card-head" aria-expanded="true"><span class="thumbwrap"><img id="callImg" class="thumb" alt="" hidden><span id="callPh" class="thumb"></span><span id="callDur" class="dur" hidden></span></span><span class="card-text"><span id="callTitle" class="card-name"></span><span class="card-meta"><span id="callState" class="pill ready">READY</span><span class="pill call">CALL</span><span id="callSite" class="sub"></span></span></span><span class="chev">▶</span></button>
+          <div class="cb"><div><div class="card-body">
+            <div class="status"><span id="callDot" class="dot"></span><span id="callStatus" class="status-text"></span></div>
+            <div id="callSub" class="sub under"></div>
+            <div id="callStep" class="steps" hidden>
+              <div class="step done"><span class="n">✓</span><span>Record call pressed</span></div>
+              <div class="step now"><span class="n">2</span><span class="stack"><b id="callWhere"></b><span id="callKey" class="sub"></span></span></div>
+              <div class="why"><span class="sub">Chrome shares a tab only after a click on RedDot itself.</span><button id="callCancel" class="btn small">Cancel</button></div>
+            </div>
+            <div id="callAsk"></div>
+            <div id="callLevels" class="levels" hidden><span>Call</span><div class="lv"><i id="callLvC"></i></div><span>My mic</span><div id="callLvMw" class="lv off"><i id="callLvM"></i></div></div>
+            <div class="grid">
+              <label class="label" for="callName">Name</label><div class="stack"><div class="field"><input id="callName" class="nm" maxlength="140" spellcheck="false" autocomplete="off"></div></div>
+              <span class="label">My mic</span><div class="stack"><div class="microw"><button id="callMic" class="tgl" role="switch" aria-checked="false" aria-label="Record my mic"></button><span id="callMicT" class="sub"></span></div></div>
+              <label class="label" for="callSize">Output</label><div class="stack"><select id="callSize" class="select"><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option></select><span id="callSizeN" class="sub">MP4</span></div>
+              <span class="label">Picture</span><div class="stack"><div class="viewrow"><div class="seg" id="callView"><button data-v="wide">Whole call</button><button data-v="focus">⌖ Focus</button></div><button id="callFollow" class="chip" title="Zoom in on a shared screen by itself">Follow share</button></div><span id="callViewT" class="sub"></span></div>
+              <span class="label">People</span><div class="stack"><div class="chips" id="callFiles"><button id="callAdd" class="btn small">+ Add</button></div><span id="callFilesT" class="sub"></span></div>
+              <span class="label">Save to</span><div class="saverow"><span id="callDirT"></span><button id="callDir" class="btn small">Change</button></div>
+            </div>
+            <div class="actions"><button id="callGo" class="btn rec">Record call</button><button id="callPause" class="btn" hidden>Pause</button><button id="callStop" class="btn primary" hidden>Stop and save</button></div>
+            <div id="callNote" class="sub"></div>
+            <div id="callErr" class="error" hidden></div>
+          </div></div></div>
+        </div></div>
+      </section>
+
+      <section id="caughtSec" class="caughtsec" hidden>
+        <div class="sec"><span class="sec-t">Caught previews · <span id="ccount">0</span></span><button id="clearCaught" class="gbtn"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 3l6 6M9 3L3 9"/></svg>Clear</button></div>
+        <div id="caught" class="cards"></div>
+      </section>
+
+      <section id="playbacks" class="playbacks">
+        <div class="sec">
+          <span id="listTitle" class="sec-t">Playbacks on this page</span>
+          <button id="recordAll" class="gbtn" hidden title="Record every video that is playing on screen"><span class="rd"></span><span id="recordAllT">Record all playing</span></button>
+        </div>
+        <div id="callHint" class="sub" hidden>One person’s picture each, without sound. For the whole call, use the card above.</div>
+        <div id="empty" class="sub" hidden></div>
+        <div id="cards" class="cards"></div>
+        <div id="more" class="sub" hidden></div>
+      </section>
+
+      <!-- The open card's controls. Moved into whichever card is open. -->
+      <div id="body" class="card-body">
+        <div class="status">
+          <span id="dot" class="dot"></span>
+          <span id="statusText" class="status-text"></span>
+          <button id="trimBtn" class="gbtn trimbtn" hidden title="Save only part of the recording"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="3" cy="3.2" r="1.6"/><circle cx="3" cy="8.8" r="1.6"/><path d="M4.4 4.1L10.5 9.5M4.4 7.9L10.5 2.5"/></svg>Trim</button>
+        </div>
+        <div id="statusRow" class="sub" hidden><span id="statusSub"></span> <button id="howSwitch" class="link" hidden></button></div>
+
+        <div id="coverage" class="coverage" hidden>
+          <div id="trimwrap" class="trimwrap">
+            <div id="bar" class="bar"><div id="barSegs" class="segs"></div><span id="toutL" class="tout l"></span><span id="tsel" class="tsel"></span><span id="toutR" class="tout r"></span></div>
+            <span id="hS" class="hdl" data-h="s" title="Start"><b class="tip"></b></span>
+            <span id="hE" class="hdl" data-h="e" title="End"><b class="tip"></b></span>
+            <span id="seekHov" class="skhov" aria-hidden="true"><b class="tip"></b></span>
+            <span id="seekPh" class="skph" aria-hidden="true"><b class="tip"></b></span>
+          </div>
+          <div id="scale" class="scale"><span>0:00</span><span id="scaleEnd"></span></div>
+          <div class="covrow">
+            <div id="covText" class="sub"></div>
+            <button id="ctlBtn" class="gbtn ctlbtn" aria-expanded="false" aria-controls="seekctl" title="Play, skip and go-to buttons" hidden><svg viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.8l7 4.2-7 4.2z"/></svg>Controls<span class="caret">&#9662;</span></button>
+          </div>
+          <div id="seekctl" class="seekctl" hidden>
+            <div class="skips">
+              <button class="gbtn st" data-step="-10" title="Back 10 s"><svg class="ar" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 6H2M5.5 2.5L2 6l3.5 3.5"/></svg>10</button>
+              <button class="gbtn st" data-step="-5" title="Back 5 s"><svg class="ar" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 6H2M5.5 2.5L2 6l3.5 3.5"/></svg>5</button>
+              <button class="gbtn st" data-step="-1" title="Back 1 s"><svg class="ar" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 6H2M5.5 2.5L2 6l3.5 3.5"/></svg>1</button>
+              <button id="playBtn" class="gbtn st" title="Play or pause the page’s video"><svg class="pl" viewBox="0 0 12 12" fill="currentColor"><path d="M3 1.8l7 4.2-7 4.2z"/></svg><svg class="pz" viewBox="0 0 12 12" fill="currentColor"><rect x="2.5" y="2" width="2.6" height="8" rx=".6"/><rect x="6.9" y="2" width="2.6" height="8" rx=".6"/></svg></button>
+              <button class="gbtn st" data-step="1" title="Forward 1 s">1<svg class="ar" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 6H10M6.5 2.5L10 6l-3.5 3.5"/></svg></button>
+              <button class="gbtn st" data-step="5" title="Forward 5 s">5<svg class="ar" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 6H10M6.5 2.5L10 6l-3.5 3.5"/></svg></button>
+              <button class="gbtn st" data-step="10" title="Forward 10 s">10<svg class="ar" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 6H10M6.5 2.5L10 6l-3.5 3.5"/></svg></button>
+            </div>
+            <div class="gorow"><label class="label" for="goto">Go to</label><input id="goto" class="tin goto" spellcheck="false" autocomplete="off" title="Where the video is. Type a time and press Enter: it goes there"></div>
+          </div>
+          <div id="trimctl" class="trimctl" hidden>
+            <div class="trow"><span class="label">Start</span><input id="tinS" class="tin" data-h="s" spellcheck="false" autocomplete="off"><button class="gbtn tnow" data-h="s">Set to now</button></div>
+            <div class="trow"><span class="label">End</span><input id="tinE" class="tin" data-h="e" spellcheck="false" autocomplete="off"><button class="gbtn tnow" data-h="e">Set to now</button></div>
+            <div id="tsum" class="sub"></div>
+            <div id="tsave" class="sub tsave">Saves as <b></b></div>
+            <div id="parts" class="parts"></div>
+            <div class="sub">Dragging a handle shows that moment in the page's own player. Stays set after each save, so you can save several parts. While Trim is on, auto-save at 100% waits for you.</div>
+          </div>
+          <ul id="gaps" class="gaps"></ul>
+        </div>
+
+        <div id="rough" class="rough-box" hidden>
+          <div class="rough-t"><span class="rough-i"></span><b id="roughT"></b></div>
+          <div id="roughSub" class="sub"></div>
+          <div class="actions"><button id="repass" class="btn small acc">Re-pass them</button><button id="keepAsIs" class="btn small" hidden>Keep as is</button></div>
+        </div>
+
+        <div class="grid">
+          <label class="label" for="name">Name</label>
+          <div class="stack">
+            <div class="field">
+              <input id="name" class="nm" maxlength="140" spellcheck="false" autocomplete="off" title="Names the recording and the direct copy">
+              <button id="nameUndo" class="undo" type="button" title="Use the detected name again" hidden>&#8634;</button>
+            </div>
+            <span id="nameDetected" class="sub detected" hidden></span>
+          </div>
+          <span class="label pacel">Pace<button id="paceInfo" class="ibtn" type="button" title="What Pace does" aria-expanded="false" aria-controls="paceNote">i</button></span>
+          <div id="speed" class="seg">
+            <button data-rate="1" class="on">1x</button>
+            <button data-rate="1.5">1.5x</button>
+            <button data-rate="2">2x</button>
+            <button data-rate="max" title="RedDot moves the video itself and fetches every gap, muted, then puts you back where you were, paused. Only while catching.">Auto</button>
+          </div>
+          <div id="paceNote" class="note pacenote" hidden></div>
+          <label class="label" for="size">Output</label>
+          <div class="stack">
+            <select id="size" class="select">
+              <option value="source" selected title="The video's own size: nothing is scaled, so recording costs the least">Same as source</option>
+              <option value="auto" title="1080p, or more when the source has more">Auto (1080p+)</option>
+              <option value="2160">2160p</option>
+              <option value="1440">1440p</option>
+              <option value="1080">1080p</option>
+              <option value="720">720p</option>
+              <option value="480">480p</option>
+              <optgroup id="soundOpts" label="Sound only">
+                <option value="a-src" title="Only the sound, as the site sent it: nothing encoded again">Audio only, as sent</option>
+                <option value="a-mp3" title="Only the sound, encoded once as MP3 (256 kbit/s)">Audio only, MP3</option>
+              </optgroup>
+            </select>
+            <span id="sizeNote" class="sub">MP4</span>
+          </div>
+        </div>
+
+        <div id="actions" class="actions"></div>
+        <div id="continueRow" class="sub" hidden></div>
+        <div id="soundWait" class="note" hidden></div>
+        <div id="lockNote" class="note" hidden><b>Only save what you’re allowed to:</b> your own music, or music whose licence allows it. Copyright and the site’s terms still apply to what you record.</div>
+        <div id="keepNote" class="note" hidden></div>
+        <div id="autoNote" class="note" hidden></div>
+        <div id="error" class="error" hidden></div>
+
+        <div id="dc" class="dc" hidden>
+          <div class="dc-head">
+            <span class="pill fast">DIRECT</span>
+            <span id="dcTitle" class="dc-title"></span>
+            <button id="dcGo" class="btn small acc" hidden>Download instantly</button>
+            <span id="dcBusy" class="sub" hidden>copying, see below</span>
+          </div>
+          <div id="dcRows" class="srcs" hidden></div>
+          <div id="dcSub" class="sub"></div>
+          <div id="dcSaveAs" class="sub saveas" hidden>Saves as <b></b></div>
+        </div>
+
+        <div id="jobs" class="jobs"></div>
+      </div>
+
+      <section id="loose" class="block loose" hidden>
+        <button id="looseHead" class="sec fold" aria-expanded="false" aria-controls="looseBody"><span class="sec-t">Also found, not matched to a video</span><span id="looseN" class="sec-t n"></span><span class="chev">▶</span></button>
+        <div id="looseBody" class="cb"><div class="loose-b">
+          <div class="sub">The page loaded these too, but RedDot can’t tell which video they belong to. Check the picture before you download.</div>
+          <ul id="looseList" class="list"></ul>
+          <button id="looseAll" class="gbtn" hidden></button>
+        </div></div>
+      </section>
+
+      <!-- Images on this page (dock/images.js): folded on a page with players. -->
+      <section id="imgs" class="block loose" hidden>
+        <button id="imgsHead" class="sec fold" aria-expanded="false" aria-controls="imgsBody"><span class="sec-t">Images on this page</span><span id="imgsN" class="sec-t n"></span><span class="chev">▶</span></button>
+        <div id="imgsBody" class="cb"><div class="loose-b">
+          <div class="ibar"><button id="iAll" class="btn small acc" type="button">↓ Download all</button><button id="iSmall" class="chip" type="button" title="Icons, avatars and sprites under 150 px" hidden></button><span class="sub grow">Biggest first · kept as you scroll</span></div>
+          <div id="iTo" class="sub saveas"></div>
+          <div id="igrid" class="igrid"></div>
+        </div></div>
+      </section>
+
+      <section id="others" class="block" hidden>
+        <div class="sec"><span class="sec-t">Recording in other tabs</span></div>
+        <ul id="othersList" class="list"></ul>
+      </section>
+
+      <section id="unfinished" class="block" hidden>
+        <div class="sec"><span class="sec-t">Unfinished recordings</span></div>
+        <ul id="unfinishedList" class="list"></ul>
+      </section>
+    </div>
+
+    <!-- Saves going on now, from every tab: always in view, above the footer. -->
+    <section id="proc" class="proc open" hidden>
+      <button id="procHead" class="sec fold" aria-expanded="true" aria-controls="procBody" title="Files being built and direct copies being downloaded, from every tab"><span class="sec-t">Processing</span><span id="procN" class="sec-t n"></span><span id="procSum" class="sub"></span><span class="chev">▶</span></button>
+      <div id="procBody" class="cb"><div id="procList" class="proc-l"></div></div>
+    </section>
+
+    <footer id="foot" class="foot">
+      <button id="version" class="vbtn" title="About RedDot"><span id="vt" class="vt"></span><span id="upd" class="upd"></span></button>
+      <span class="links">
+        <button id="openHub" class="gbtn" title="Open the hub (history, settings)"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="3.6" height="3.6" rx=".8"/><rect x="6.9" y="1.5" width="3.6" height="3.6" rx=".8"/><rect x="1.5" y="6.9" width="3.6" height="3.6" rx=".8"/><rect x="6.9" y="6.9" width="3.6" height="3.6" rx=".8"/></svg><span class="gl">Open hub</span></button>
+        <button id="reload" class="gbtn" title="Reload the extension after an update; the dock reopens by itself"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 6a4 4 0 1 1-1.2-2.85"/><path d="M9.6 1.4v2.4H7.2"/></svg><span class="gl">Reload extension</span></button>
+      </span>
+    </footer>
+
+    <div id="toast" class="toast"><i></i><span></span></div>
+
+    <span class="rz n" data-e="n"></span><span class="rz s" data-e="s"></span><span class="rz e" data-e="e"></span><span class="rz w" data-e="w"></span>
+    <span class="rz nw" data-e="nw"></span><span class="rz ne" data-e="ne"></span><span class="rz se" data-e="se"></span><span class="rz sw" data-e="sw"></span>
+  </section>
+
+  <div id="pill" class="mpill" title="Drag to move · click to open">
+    <span id="pLogo" class="logo"></span><span id="pWhat" class="what">RedDot</span><span id="pTime" class="time"></span><span id="pRing" class="ring" hidden></span>
+    <button id="pMute" class="icon mute" hidden><svg class="snd" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2.5 6h2.5L8.5 3v10L5 10H2.5z"/><path d="M11 5.5a3.5 3.5 0 0 1 0 5M12.8 3.8a6 6 0 0 1 0 8.4"/></svg><svg class="off" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M2.5 6h2.5L8.5 3v10L5 10H2.5z"/><path d="M11 6l3.5 4M14.5 6L11 10"/></svg></button>
+    <button id="pillOpen" class="icon" title="Open"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9l3-3 3 3"/></svg></button>
+  </div>
+
+  <div id="popLayer"></div>
+</body>
+</html>

@@ -3,7 +3,8 @@ package com.junkfood.seal.ui.page
 // Modified by the Trawl project on 2026-08-25 (GPL-3.0 section 5(a)).
 // Changes: dropped the donation destinations and the home screen's support shortcut.
 
-import com.junkfood.seal.ui.page.showpage.ShowPage
+import com.junkfood.seal.ui.page.browser.BrowserLibraryPage
+import com.junkfood.seal.ui.page.browser.BrowserPage
 import android.net.Uri
 import android.webkit.CookieManager
 import androidx.compose.foundation.background
@@ -180,7 +181,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                         onNavigateToDownloads = { navigateViaSwitcher(Route.DOWNLOADS) },
                         onNavigateToLinks = { navigateViaSwitcher(Route.LINKS_HISTORY) },
                         onShowPage = {
-                            navController.navigate("${Route.SHOW_PAGE}/${Uri.encode(it)}") {
+                            navController.navigate("${Route.BROWSER}?${Route.PAGE_URL}=${Uri.encode(it)}") {
                                 launchSingleTop = true
                             }
                         },
@@ -208,11 +209,22 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                     )
                 }
                 animatedComposable(
-                    "${Route.SHOW_PAGE}/{${Route.PAGE_URL}}",
-                    arguments = listOf(navArgument(Route.PAGE_URL) { type = NavType.StringType }),
+                    "${Route.BROWSER}?${Route.PAGE_URL}={${Route.PAGE_URL}}",
+                    arguments =
+                        listOf(
+                            navArgument(Route.PAGE_URL) {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            }
+                        ),
                 ) {
-                    ShowPage(it.arguments?.getString(Route.PAGE_URL).orEmpty(), onNavigateBack)
+                    BrowserPage(
+                        url = it.arguments?.getString(Route.PAGE_URL).orEmpty(),
+                        onNavigateBack = onNavigateBack,
+                        onOpenLibrary = { navController.navigate(Route.BROWSER_LIBRARY) { launchSingleTop = true } },
+                    )
                 }
+                animatedComposable(Route.BROWSER_LIBRARY) { BrowserLibraryPage(onNavigateBack) }
                 animatedComposable(Route.DOWNLOADS) { VideoListPage { onNavigateBack() } }
                 animatedComposable(Route.LINKS_HISTORY) {
                     LinksHistoryPage(
@@ -224,7 +236,7 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                         },
                         onRedownload = { url ->
                             dialogViewModel.postAction(
-                                DownloadDialogViewModel.Action.ShowSheet(listOf(url))
+                                DownloadDialogViewModel.Action.ShowSheet(url)
                             )
                         },
                     )

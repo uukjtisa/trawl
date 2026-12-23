@@ -10,6 +10,7 @@ package com.junkfood.seal.util
 // The media itself comes from v.redd.it, which needs neither. It is a streaming playlist holding
 // every height with the sound in a separate track, so yt-dlp is handed the playlist and joins them.
 
+import com.junkfood.seal.download.StepLog
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
 
 object RedditCdn {
@@ -45,7 +46,7 @@ object RedditCdn {
                 // Reddit refuses to follow its own share link for us; the mirror does it.
                 ?: PageHttp.text(onMirror(url), PREVIEW)?.let { metaContent(it, "og:url") }?.let(::postId)
                 ?: return null
-        val post = signedIn(id) ?: mirrored(id)
+        val post = StepLog.route("Reddit") { signedIn(id) } ?: StepLog.route("vxReddit") { mirrored(id) }
         if (post == null) TrawlLog.i("$TAG: $id not readable from Reddit or the mirror")
         return post?.let(::media)
     }

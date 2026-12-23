@@ -78,6 +78,9 @@ Added to the kit before a second screen invents its own:
 
 - a suggestion card (icon, one line, one action, "Don't show again"): first used under a failed
   download;
+- one download as a row: `DownloadRow`, two lines, 60 dp, its steps under an arrow. Rows of a list lie
+  against each other as one surface (`rowShape`). Used by the recents and the links;
+- picking several rows: press and hold, then `SelectionTopBar` and `SelectionActions`;
 - a filter row of chips with a count: first used on the history screen;
 - a picture grid with check marks: first used for photo posts.
 

@@ -5,6 +5,8 @@ package com.junkfood.seal.util
 // Modified 2026-12-21: aria2c connections clamped to 16, the most aria2c accepts.
 // Modified 2026-12-22: one-tap downloads use the quality saved for the platform.
 
+import com.junkfood.seal.download.DownloadStep.Id
+import com.junkfood.seal.download.StepLog
 import android.media.MediaCodecList
 import android.net.Uri
 import android.os.Build
@@ -63,6 +65,12 @@ import java.util.concurrent.ConcurrentHashMap
  * a folder name, and a colon is illegal on the sdcard's filesystem.
  */
 const val TRAWL_DIRECT = "TrawlDirect"
+
+/** Found by opening the page, or taken from one with RedDot. */
+const val TRAWL_REDDOT = "TrawlRedDot"
+
+/** yt-dlp putting picture and sound together, or changing what they are kept in. */
+private val JOINING = Regex("""^\[(Merger|ExtractAudio|VideoRemuxer|VideoConvertor|ModifyChapters|Fixup\w*)]""")
 
 private const val TRACE_TRAWL = "Trawl"
 private const val TRACE_YT_DLP = "yt-dlp"
@@ -429,6 +437,7 @@ object DownloadUtil {
                     addOption("--socket-timeout", "15")
                 }
             ResolveTrace.step(url, TRACE_YT_DLP, ResolveTrace.Outcome.TRYING)
+            StepLog.on(Id.YT_DLP)
             val info =
                 getVideoInfo(request, taskKey)
                     .recoverCatching { e ->
@@ -437,8 +446,12 @@ object DownloadUtil {
                         if (siteSaid == null || e is YoutubeDL.CanceledException) throw e
                         throw Exception("$SITE_SAID$siteSaid\n\n${e.message}", e)
                     }
-                    .onSuccess { ResolveTrace.step(url, TRACE_YT_DLP, ResolveTrace.Outcome.OK) }
+                    .onSuccess {
+                        ResolveTrace.step(url, TRACE_YT_DLP, ResolveTrace.Outcome.OK)
+                        StepLog.ended()
+                    }
                     .onFailure {
+                        StepLog.failed(siteSaid ?: it.message.orEmpty())
                         ResolveTrace.step(
                             url, TRACE_YT_DLP, ResolveTrace.Outcome.FAILED, it.message.orEmpty().take(300),
                         )
@@ -465,7 +478,7 @@ object DownloadUtil {
                         title = page.title.ifBlank { it.title },
                         uploader = page.uploader.ifBlank { it.uploader.orEmpty() },
                         thumbnail = page.thumbnail ?: it.thumbnail,
-                        extractorKey = TRAWL_DIRECT,
+                        extractorKey = if (PageWatch.isOurs(page.id)) TRAWL_REDDOT else TRAWL_DIRECT,
                         id = page.id,
                         formats = page.toFormats(),
                         vcodec = "h264",
@@ -539,7 +552,7 @@ object DownloadUtil {
                     thumbnail = still,
                     originalUrl = url,
                     webpageUrl = url,
-                    extractorKey = TRAWL_DIRECT,
+                    extractorKey = if (page != null && PageWatch.isOurs(page.id)) TRAWL_REDDOT else TRAWL_DIRECT,
                     formats = formats,
                     vcodec = "h264",
                     acodec = "mp4a.40.2",
@@ -1038,6 +1051,7 @@ object DownloadUtil {
     private fun resolveTweet(url: String): TweetMedia? {
         if (!X_CDN_FIRST.getBoolean()) return null
         if (!TwitterCdn.isTweet(url)) return null
+        StepLog.on(Id.DIRECT)
         return ResolveTrace.route(url, TRACE_TRAWL) { TwitterCdn.resolve(url) }.also {
             if (it == null) TrawlLog.i("X: CDN resolve failed, falling back to yt-dlp")
         }
@@ -1063,6 +1077,7 @@ object DownloadUtil {
         val resolver = DirectResolvers.of(url)?.page ?: return null
         val now = System.currentTimeMillis()
         pageCache[url]?.let { (at, cached) -> if (now - at < 120_000L) return cached.playable() }
+        StepLog.on(Id.DIRECT)
         val media = ResolveTrace.route(url, TRACE_TRAWL) { resolver(url) }
         pageCache[url] = now to media
         return media.playable()
@@ -1128,6 +1143,7 @@ object DownloadUtil {
     private fun resolveTok(url: String): TikTokMedia? {
         if (!TIKTOK_CDN_FIRST.getBoolean()) return null
         if (!TikTokCdn.isTikTok(url)) return null
+        StepLog.on(Id.DIRECT)
         return ResolveTrace.route(url, TRACE_TRAWL) {
             TikTokCdn.resolve(url)?.takeIf { it.variants.isNotEmpty() }
         }.also {
@@ -1772,9 +1788,20 @@ object DownloadUtil {
                 }
                 .runCatching {
                     val dlStartTime = System.currentTimeMillis()
+                    var joined = false
+                    StepLog.plan(Id.DOWNLOAD, Id.JOIN, Id.SAVE, task = taskId)
+                    StepLog.on(Id.DOWNLOAD, task = taskId)
                     YoutubeDL.getInstance()
-                        .execute(request = this, processId = taskId, callback = progressCallback)
+                        .execute(request = this, processId = taskId) { progress, eta, line ->
+                            if (!joined && JOINING.containsMatchIn(line)) {
+                                joined = true
+                                StepLog.on(Id.JOIN, task = taskId)
+                            }
+                            progressCallback?.invoke(progress, eta, line)
+                        }
                         .also {
+                            if (!joined) StepLog.skipped(Id.JOIN, taskId)
+                            StepLog.on(Id.SAVE, task = taskId)
                             downloadTiming[0] = dlStartTime
                             downloadTiming[1] = System.currentTimeMillis()
                         }

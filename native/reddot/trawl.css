@@ -1,0 +1,24 @@
+/* NEW FILE (Trawl project, 2026-12-23). RedDot's dock as Trawl's panel: the whole page is its window. */
+.win { border: 0; border-radius: 0; }
+#hubBtn, #minBtn, #foot, .rz, .mpill, #callSec { display: none !important; }
+.wbar { cursor: default; }
+html, body { background: transparent !important; }
+.win { background: none !important; }
+.wbar { background: var(--c-surface); border-radius: 22px 22px 0 0; }
+.scroll, .proc, .hoverbar { background: var(--c-surface); }
+.thumbwrap .exp { position: absolute; right: 3px; top: 3px; width: 17px; height: 17px; border-radius: 5px; background: var(--c-scrim); color: var(--c-white); display: grid; place-items: center; }
+.exp svg { width: 10px; height: 10px; }
+.card.audio .exp { display: none; }
+/* The window: nothing is drawn here, the page's own video is behind it. */
+#mini { position: relative; flex: none; height: 0; overflow: hidden; }
+.staged #mini { height: 56.25vw; }
+#mini button { position: absolute; border: 0; border-radius: 50%; background: var(--c-scrim); color: var(--c-white); display: grid; place-items: center; }
+#mini .big { left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px; font-size: 18px; }
+#mini .big::before { content: '\25B6'; }
+#mini .big.playing::before { content: '\275A\275A'; letter-spacing: 1px; }
+#mini .shr { right: 10px; top: 10px; width: 40px; height: 40px; }
+#mini .shr svg { width: 16px; height: 16px; }
+#mini .tt { position: absolute; left: 12px; bottom: 14px; font: 600 12px var(--f-mono); color: var(--c-white); text-shadow: 0 1px 3px var(--c-black); pointer-events: none; }
+#mini .ln { position: absolute; left: 0; right: 0; bottom: 0; height: 24px; display: flex; align-items: flex-end; touch-action: none; }
+#mini .ln::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255, 255, 255, .3); }
+#mini .ln i { position: relative; display: block; height: 4px; background: var(--c-accent); }

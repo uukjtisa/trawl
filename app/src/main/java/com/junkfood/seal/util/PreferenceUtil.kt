@@ -181,6 +181,8 @@ const val PAGE_WATCH = "page_watch"
 // Ads kept out of the pages Trawl opens, and the sites it is off for, one to a line.
 const val PAGE_SHIELD = "page_shield"
 const val PAGE_SHIELD_OFF = "page_shield_off"
+const val PAGE_SHIELD_STATE = "page_shield_state"
+const val BROWSER_TABS = "browser_tabs"
 const val PORNHUB_CDN_FIRST = "pornhub_cdn_first"
 // Paste a copied link straight into the floating panel's field when it opens. Default ON: it
 // fills a text field and nothing more, so there is nothing to protect the user from. Only
@@ -238,7 +240,9 @@ const val AUTO_RETRIES = "auto_retries"
 const val LAST_EXIT_CRASHED = "last_exit_crashed"
 
 // Suggestion cards the person has put away.
-const val HIDE_REDDOT_CARD = "hide_reddot_card"
+/** The popup about Peek and RedDot: how often Trawl was opened, and until when it stays away. */
+const val POPUP_OPENS = "popup_opens"
+const val POPUP_UNTIL = "popup_until"
 const val HIDE_KEEP_ALIVE_CARD = "hide_keep_alive_card"
 
 // Format Selection Layout

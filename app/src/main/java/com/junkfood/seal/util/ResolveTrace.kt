@@ -2,6 +2,7 @@ package com.junkfood.seal.util
 
 // NEW FILE (Trawl project, 2026-12-22). Not inherited from upstream.
 
+import com.junkfood.seal.download.StepLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -45,6 +46,7 @@ object ResolveTrace {
         PageHttp.lastFailure.remove()
         val result = runCatching(block).getOrNull()
         val why = if (result == null) PageHttp.lastFailure.get().orEmpty() else ""
+        if (result == null) StepLog.failed(why) else StepLog.ended()
         step(url, label, if (result == null) Outcome.FAILED else Outcome.OK, why)
         return result
     }

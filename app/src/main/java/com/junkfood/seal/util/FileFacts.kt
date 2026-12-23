@@ -36,14 +36,16 @@ enum class MediaKind {
 data class FileFacts(val kind: MediaKind, val bytes: Long, val savedAt: Long, val height: Int) {
 
     /** "1080p · 24 MB · 2 hours ago", leaving out whatever is not known. */
-    fun line(context: Context): String =
+    fun line(context: Context): String = short(context, size = true)
+
+    fun short(context: Context, size: Boolean): String =
         listOfNotNull(
                 when (kind) {
                     MediaKind.VIDEO -> height.takeIf { it > 0 }?.let { "${it}p" }
                     MediaKind.AUDIO -> context.getString(R.string.audio)
                     MediaKind.PICTURE -> context.getString(R.string.picture)
                 },
-                bytes.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(context, it) },
+                bytes.takeIf { it > 0 && size }?.let { Formatter.formatShortFileSize(context, it) },
                 savedAt
                     .takeIf { it > 0 }
                     ?.let {

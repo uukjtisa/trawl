@@ -20,14 +20,51 @@ class ShieldRulesTest {
     }
 
     @Test
-    fun `off for a site covers what is below it, and nothing beside it`() {
-        val off = ShieldRules.switched("", "https://www.site.example/watch?v=1", on = false)
-        assertEquals("site.example", off)
-        assertTrue(ShieldRules.isOff(off, "https://m.site.example/"))
-        assertFalse(ShieldRules.isOff(off, "https://othersite.example/"))
-        assertFalse(ShieldRules.isOff("", "https://site.example/"))
-        assertEquals("no line twice", off, ShieldRules.switched(off, "https://site.example/b", on = false))
-        assertEquals("on again from a part of it", "", ShieldRules.switched(off, "https://m.site.example/", on = true))
+    fun `a site's level covers what is below it, and nothing beside it`() {
+        val s = ShieldState().withLevel("https://www.site.example/watch?v=1", ShieldLevel.OFF)
+        assertEquals(mapOf("site.example" to ShieldLevel.OFF), s.sites)
+        assertEquals(ShieldLevel.OFF, s.levelFor("https://m.site.example/"))
+        assertEquals(ShieldLevel.STRONG, s.levelFor("https://othersite.example/"))
+        assertEquals("the general level needs no line", emptyMap<String, ShieldLevel>(), s.withLevel("https://site.example/b", ShieldLevel.STRONG).sites)
+        val part = s.withLevel("https://m.site.example/", ShieldLevel.LIGHT)
+        assertEquals(ShieldLevel.LIGHT, part.levelFor("https://m.site.example/x"))
+        assertEquals(ShieldLevel.OFF, part.levelFor("https://site.example/x"))
+    }
+
+    @Test
+    fun `the switches choose the lists`() {
+        val plain = ShieldState().wanted()
+        assertTrue("ubo-badware" in plain && "annoyances" in plain)
+        assertFalse("cookies" in plain || "social" in plain)
+        assertTrue("cookies" in ShieldState(cookies = true).wanted())
+        assertEquals(emptySet<String>(), ShieldState(ads = false, trackers = false, scam = false, nag = false).wanted())
+        assertEquals(plain.size + 1, ShieldState(lists = listOf("https://lists.example/mine.txt")).wanted().size)
+    }
+
+    @Test
+    fun `a lesson is learned once and holds everywhere`() {
+        val l = ShieldLesson("video.example", "ads.example", window = true)
+        val s = ShieldState().learned(l).learned(l)
+        assertEquals(1, s.lessons.size)
+        assertTrue(s.isLearned("https://x.ads.example/go"))
+        assertFalse(s.isLearned("https://goodads.example/"))
+        assertEquals(1, s.stoppedAgain("x.ads.example").lessons.single().stopped)
+    }
+
+    @Test
+    fun `a link loses what follows you and keeps what it needs`() {
+        assertEquals("https://a.example/w?v=1&t=9#top", ShieldRules.withoutTracking("https://a.example/w?utm_source=x&v=1&fbclid=2&t=9#top"))
+        assertEquals("https://a.example/", ShieldRules.withoutTracking("https://a.example/?gclid=1"))
+        val same = "https://a.example/w?v=1"
+        assertEquals(same, ShieldRules.withoutTracking(same))
+    }
+
+    @Test
+    fun `a tracker on its own site is a visit`() {
+        val all = setOf("track.example")
+        assertTrue(ShieldRules.isTracker(all, "https://px.track.example/a", "https://news.example/"))
+        assertFalse(ShieldRules.isTracker(all, "https://px.track.example/a", "https://www.track.example/"))
+        assertFalse(ShieldRules.isTracker(all, "https://notrack.example/a", "https://news.example/"))
     }
 
     @Test

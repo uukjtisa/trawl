@@ -105,7 +105,7 @@
  },
  "page/home/NewHomePage.kt": {
   "dialogs": 7,
-  "corners": 13,
+  "corners": 6,
   "sizes": 1,
   "words": 2
  },
@@ -117,8 +117,8 @@
   "sizes": 2
  },
  "page/links/LinksHistoryPage.kt": {
-  "corners": 6,
-  "sizes": 3
+  "corners": 2,
+  "sizes": 1
  },
  "page/onboarding/OnboardingScreen.kt": {
   "corners": 3,

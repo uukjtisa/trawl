@@ -281,11 +281,15 @@
       const over = e.closest('[role=dialog],[aria-modal=true],[class*=modal i],[class*=popup i],[class*=overlay i],[class*=consent i],[class*=cookie i],[class*=banner i],[id*=consent i],[id*=cookie i]');
       if (!over) continue;
       tried.set(e, 9);
+      did('clear');
       click(e);
       return true;
     }
     return false;
   };
+
+  /** For the list of steps under the download. */
+  const did = (what) => quietly(() => window.trawlPage?.postMessage(JSON.stringify({ did: what })));
 
   // One move at a time, and only while nothing plays: what the last one did has to show first.
   let moves = 0;
@@ -321,6 +325,7 @@
     }, 600);
     const r = t.e.getBoundingClientRect();
     if (r.top < 0 || r.bottom > innerHeight) t.e.scrollIntoView({ block: 'center' });
+    did('press');
     click(t.e);
   };
 

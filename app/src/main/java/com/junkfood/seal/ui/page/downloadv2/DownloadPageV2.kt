@@ -205,6 +205,9 @@ sealed interface UiAction {
     /** Open the page itself, for a link nothing could read. */
     data object ShowPage : UiAction
 
+    /** Stop the hidden browser and open the page instead: the person will do it. */
+    data object TakeOver : UiAction
+
     data class CopyErrorReport(val throwable: Throwable) : UiAction
 
     data object ShowDetails : UiAction
@@ -297,7 +300,8 @@ fun DownloadPageV2(
                 }
             }
             UiAction.PickItems,
-            UiAction.ShowPage -> {}
+            UiAction.ShowPage,
+            UiAction.TakeOver -> {}
             UiAction.ShowDetails -> {
                 // Handled in NewHomePage - no action needed here
             }

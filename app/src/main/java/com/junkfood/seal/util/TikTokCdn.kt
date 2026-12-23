@@ -30,6 +30,7 @@ package com.junkfood.seal.util
 // THIS IS A BRIDGE, NOT A FEATURE. Undocumented and liable to change. Every failure path falls
 // back to handing the original URL to yt-dlp, so the worst case is the behaviour we had before.
 
+import com.junkfood.seal.download.StepLog
 import com.junkfood.seal.App
 import com.junkfood.seal.util.FileUtil.getCookiesFile
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
@@ -235,7 +236,8 @@ object TikTokCdn {
             cache.remove(id)
         }
         val media =
-            runCatching { fetch(id) }.getOrNull() ?: runCatching { fetchViaMirror(id) }.getOrNull()
+            StepLog.route("TikTok") { runCatching { fetch(id) }.getOrNull() }
+                ?: StepLog.route("TikWM") { runCatching { fetchViaMirror(id) }.getOrNull() }
         if (media != null) cache[id] = System.currentTimeMillis() to media
         return media
     }

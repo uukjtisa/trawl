@@ -1,0 +1,52 @@
+/* RedDot · Copyright (C) 2026 Niccc2007 · GPL-3.0-only with additional terms (ADDITIONAL-TERMS.md) */
+/* What a call's card is made of, in the dock and on the hub alike. */
+
+/* Ask first: open until agreed, then one line */
+.askfirst { border: 1px solid var(--c-line); border-radius: var(--r-s); background: var(--c-surface); padding: var(--s-2) var(--s-3); }
+.askfirst .line { display: flex; align-items: center; gap: 6px; min-height: 18px; font-size: var(--f-s); color: var(--c-textDim); }
+.askfirst .line b { color: var(--c-text); font-weight: var(--f-medium); }
+.askfirst .short .law { margin-left: auto; }
+.askfirst .fold { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--m-med) var(--e-emph), opacity var(--m-med); }
+.askfirst .fold > div { overflow: hidden; min-height: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.askfirst .fold .btn { align-self: flex-start; }
+.askfirst.agreed .fold { grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--m-med) var(--e-emph), opacity var(--m-med), visibility 0s var(--m-med); }
+.askfirst .laws { display: flex; align-items: center; gap: var(--s-2); }
+.askfirst .laws .select { width: auto; flex: 1; min-width: 0; height: 26px; font-size: var(--f-s); }
+.askfirst:not(.agreed) .short { display: none; }
+.askfirst a { color: var(--c-accent); text-decoration: none; font-size: var(--f-s); white-space: nowrap; }
+.askfirst a:hover { text-decoration: underline; }
+
+/* Sound meters: proof that sound is going into the file */
+.levels { display: grid; grid-template-columns: 52px 1fr; gap: 6px var(--s-2); align-items: center; font-size: var(--f-s); color: var(--c-textDim); }
+.levels[hidden] { display: none; }
+.lv { height: 6px; border-radius: var(--r-pill); background: var(--c-missing); overflow: hidden; }
+.lv i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--c-covered); transition: width var(--m-fast); }
+.lv.off i { width: 0 !important; }
+
+/* A small switch with its state in words beside it */
+.microw { display: flex; align-items: center; gap: var(--s-2); min-height: 28px; }
+.tgl { position: relative; width: 34px; height: 20px; border-radius: 10px; background: var(--c-missing); border: 0; padding: 0; cursor: pointer; transition: background var(--m-med) var(--e-out); flex: none; }
+.tgl::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--c-white); box-shadow: var(--shadow-toggle); transition: transform var(--m-med) var(--e-spring); }
+.tgl.on { background: var(--c-accent); }
+.tgl.on::after { transform: translateX(14px); }
+.saverow { display: flex; align-items: center; gap: var(--s-2); min-height: 28px; }
+.saverow span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Step box: a click the browser insists on, as a step (the icon says GO meanwhile) */
+.steps { display: flex; flex-direction: column; gap: 6px; padding: var(--s-2) var(--s-3); border: 1px solid var(--c-line); border-left: 3px solid var(--c-stall); border-radius: var(--r-s); background: var(--c-surface); }
+.steps[hidden] { display: none; }
+.step { display: flex; align-items: flex-start; gap: var(--s-2); font-size: var(--f-s); color: var(--c-textDim); }
+.step .n { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: var(--f-xs); font-weight: var(--f-bold); background: var(--c-button); color: var(--c-textDim); }
+.step.done { opacity: 0.7; }
+.step.done .n { background: var(--c-coveredSoft); color: var(--c-covered); }
+.step.now { color: var(--c-text); }
+.step.now .n { background: var(--c-stallSoft); color: var(--c-stall); }
+.step.now b { font-weight: var(--f-medium); }
+.steps .why { display: flex; align-items: center; gap: var(--s-2); }
+.steps .why .sub { flex: 1; min-width: 0; }
+
+/* Picture: the whole call, or one picture of it */
+.viewrow { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; min-height: 28px; }
+.viewrow .chip[hidden] { display: none; }
+#callFiles .chip .x { margin-left: 2px; opacity: 0.7; }
+#callFiles .chip.off { opacity: 0.6; }

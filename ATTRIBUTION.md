@@ -50,7 +50,14 @@ on the pages Trawl opens. The scripts that disarm adverts, and the harmless stan
 rules come from the people who keep them up every day: [EasyList and EasyPrivacy](https://easylist.to),
 [uBlock Origin's filter lists](https://github.com/uBlockOrigin/uAssets) by Raymond Hill and
 contributors, and [Peter Lowe's list](https://pgl.yoyo.org/adservers/). The lists are
-not part of Trawl: the phone fetches them from their authors, under their authors' terms.
+not part of Trawl: the phone fetches them from their authors, under their authors' terms. So is
+DuckDuckGo's [tracker list](https://github.com/duckduckgo/tracker-blocklists), used by the Aggressive level.
+
+**[RedDot](https://github.com/uukjtisa/reddot)** (GPL-3.0-only with additional terms), by Niccc2007, runs
+inside Trawl's browser. What ships here is modified from it: `app/src/main/assets/reddot` is made from
+RedDot's files by `tools/build_reddot.mjs`, with Trawl's own parts from `native/reddot`. Its licence and
+additional terms travel with it. It reads and writes video with
+[Mediabunny](https://mediabunny.dev) (MPL-2.0) by Vanilagy.
 
 **All [original Seal contributors](https://github.com/JunkFood02/Seal/graphs/contributors).**
 

@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Settings
@@ -316,18 +317,25 @@ fun NavigationDrawerSheetContent(
                     modifier = Modifier.menuItemEntrance(0).padding(vertical = 2.dp)
                 )
                 NavigationDrawerItem(
+                    label = { Text(stringResource(R.string.browser)) },
+                    icon = { Icon(Icons.Outlined.Language, null, tint = ThemedIconColors.primary) },
+                    onClick = { navigateOrPreview(Route.BROWSER) },
+                    selected = currentRoute?.startsWith(Route.BROWSER) == true,
+                    modifier = Modifier.menuItemEntrance(1).padding(vertical = 2.dp)
+                )
+                NavigationDrawerItem(
                     label = { Text(stringResource(R.string.links_history)) },
                     icon = { Icon(Icons.Rounded.Link, null, tint = ThemedIconColors.primary) },
                     onClick = { navigateOrPreview(Route.LINKS_HISTORY) },
                     selected = currentRoute == Route.LINKS_HISTORY,
-                    modifier = Modifier.menuItemEntrance(1).padding(vertical = 2.dp)
+                    modifier = Modifier.menuItemEntrance(2).padding(vertical = 2.dp)
                 )
                 NavigationDrawerItem(
                     label = { Text(stringResource(R.string.downloads_history)) },
                     icon = { Icon(Icons.Outlined.Subscriptions, null, tint = ThemedIconColors.secondary) },
                     onClick = { navigateOrPreview(Route.DOWNLOADS) },
                     selected = currentRoute == Route.DOWNLOADS,
-                    modifier = Modifier.menuItemEntrance(2).padding(vertical = 2.dp)
+                    modifier = Modifier.menuItemEntrance(3).padding(vertical = 2.dp)
                 )
                 NavigationDrawerItem(
                     label = { Text(stringResource(R.string.hidden_content)) },
@@ -340,21 +348,21 @@ fun NavigationDrawerSheetContent(
                         }
                     },
                     selected = false,
-                    modifier = Modifier.menuItemEntrance(3).padding(vertical = 2.dp)
+                    modifier = Modifier.menuItemEntrance(4).padding(vertical = 2.dp)
                 )
                 NavigationDrawerItem(
                     label = { Text(stringResource(R.string.custom_command)) },
                     icon = { Icon(Icons.Outlined.Terminal, null, tint = ThemedIconColors.tertiary) },
                     onClick = { navigateOrPreview(Route.TASK_LIST) },
                     selected = currentRoute == Route.TASK_LIST,
-                    modifier = Modifier.menuItemEntrance(4).padding(vertical = 2.dp)
+                    modifier = Modifier.menuItemEntrance(5).padding(vertical = 2.dp)
                 )
                 NavigationDrawerItem(
                     label = { Text(stringResource(R.string.more_tools)) },
                     icon = { Icon(Icons.Outlined.Build, null, tint = ThemedIconColors.primary) },
                     onClick = { navigateOrPreview(Route.MORE_TOOLS) },
                     selected = currentRoute == Route.MORE_TOOLS,
-                    modifier = Modifier.menuItemEntrance(5).padding(vertical = 2.dp)
+                    modifier = Modifier.menuItemEntrance(6).padding(vertical = 2.dp)
                 )
             }
         }
@@ -373,21 +381,21 @@ fun NavigationDrawerSheetContent(
                     icon = { Icon(Icons.Outlined.Settings, null, tint = ThemedIconColors.primary) },
                     onClick = { navigateOrPreview(Route.SETTINGS) },
                     selected = currentRoute == Route.SETTINGS,
-                    modifier = Modifier.menuItemEntrance(6).padding(vertical = 2.dp)
+                    modifier = Modifier.menuItemEntrance(7).padding(vertical = 2.dp)
                 )
                 NavigationDrawerItem(
                     label = { Text(stringResource(R.string.trouble_shooting)) },
                     icon = { Icon(Icons.Rounded.BugReport, null, tint = ThemedIconColors.secondary) },
                     onClick = { navigateOrPreview(Route.TROUBLESHOOTING) },
                     selected = currentRoute == Route.TROUBLESHOOTING,
-                    modifier = Modifier.menuItemEntrance(7).padding(vertical = 2.dp)
+                    modifier = Modifier.menuItemEntrance(8).padding(vertical = 2.dp)
                 )
                 NavigationDrawerItem(
                     label = { Text(stringResource(R.string.about)) },
                     icon = { Icon(Icons.Rounded.Info, null, tint = ThemedIconColors.primary) },
                     onClick = { navigateOrPreview(Route.ABOUT) },
                     selected = currentRoute == Route.ABOUT,
-                    modifier = Modifier.menuItemEntrance(8).padding(vertical = 2.dp)
+                    modifier = Modifier.menuItemEntrance(9).padding(vertical = 2.dp)
                 )
             }
         }

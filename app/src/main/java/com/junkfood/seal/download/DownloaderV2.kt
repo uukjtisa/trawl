@@ -64,6 +64,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import com.junkfood.seal.util.TrawlLog
+import com.junkfood.seal.database.ExtrasDb
 
 private const val TAG = "DownloaderV2"
 
@@ -228,6 +229,9 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     }
 
     init {
+        StepLog.onChange = { id, steps ->
+            taskStateMap.keys.firstOrNull { it.id == id }?.let { it.state = it.state.copy(steps = steps) }
+        }
         // Re-trigger doYourWork() when suitable network becomes available
         // (e.g. WiFi reconnects after the restriction blocked queued tasks).
         App.connectivityManager.registerDefaultNetworkCallback(networkCallback)
@@ -640,13 +644,16 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
         scope
             .launch(Dispatchers.Default, start = CoroutineStart.LAZY) {
                 if (stoppedToAsk()) return@launch
-                DownloadUtil.fetchVideoInfoFromUrl(
-                        url = url,
-                        playlistIndex = playlistIndex,
-                        preferences = preferences,
-                        taskKey = id,
-                        needsFormats = false,
-                    )
+                StepLog.begin(id)
+                StepLog.during(id) {
+                        DownloadUtil.fetchVideoInfoFromUrl(
+                            url = url,
+                            playlistIndex = playlistIndex,
+                            preferences = preferences,
+                            taskKey = id,
+                            needsFormats = false,
+                        )
+                    }
                     .onSuccess {
                         // Cancelled while a page was being watched, which nothing can interrupt.
                         if (task.downloadState !is FetchingInfo) return@onSuccess
@@ -742,6 +749,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                 var lastUiUpdateAtMs = 0L
                 var lastNotifiedAtMs = 0L
                 var lastNotifiedProgress = -1
+                StepLog.begin(id, DownloadSteps.again(state.steps))
                 DownloadUtil.downloadVideo(
                         videoInfo = info,
                         taskId = id,
@@ -794,6 +802,8 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                     )
                     .onSuccess { pathList ->
                         retryCountMap.remove(id)  // clear retry counter on success
+                        StepLog.ended(task = id)
+                        pathList.forEach { ExtrasDb.keepSteps(it, state.steps) }
                         downloadState = Completed(pathList.firstOrNull())
 
                         val text =
@@ -834,6 +844,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
                         // a red card on screen and nothing in logcat. Class included: an NPE and
                         // a yt-dlp "format not available" look identical on screen and are
                         // completely different bugs.
+                        StepLog.failed(throwable.message.orEmpty(), id)
                         TrawlLog.e(
                             "Download failed [" +
                                 throwable.javaClass.simpleName +

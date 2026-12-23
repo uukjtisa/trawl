@@ -10,6 +10,39 @@ package com.junkfood.seal.ui.page.links
 // what you send someone, and what still means something after the file is deleted to save space.
 // So this screen keeps the link and reports the file's status against it.
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import com.junkfood.seal.database.ExtrasDb
+import com.junkfood.seal.download.DownloadStep
+import com.junkfood.seal.download.DownloadSteps
+import com.junkfood.seal.ui.component.DeleteRowsDialog
+import com.junkfood.seal.ui.component.DownloadRow
+import com.junkfood.seal.ui.component.RowAction
+import com.junkfood.seal.ui.page.downloadv2.configure.SaveAudioSheet
+import com.junkfood.seal.ui.component.SelectionAction
+import com.junkfood.seal.ui.component.SelectionActions
+import com.junkfood.seal.ui.component.SelectionTopBar
+import com.junkfood.seal.ui.component.failedAt
+import com.junkfood.seal.ui.component.methodName
+import com.junkfood.seal.ui.component.methodOf
+import com.junkfood.seal.ui.component.rowShape
+import com.junkfood.seal.ui.component.shareFiles
+import com.junkfood.seal.ui.page.home.RecentDownloadDetailsDialog
+import com.junkfood.seal.util.FileUtil
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.snapshotFlow
 import com.junkfood.seal.download.Task
 import kotlinx.coroutines.flow.combine
@@ -17,8 +50,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import com.junkfood.seal.download.DownloaderV2
 import org.koin.compose.koinInject
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.IconButton
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -26,7 +57,6 @@ import com.junkfood.seal.ui.component.OpenLinkMenuItem
 import com.junkfood.seal.util.makeToast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +67,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -67,11 +96,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,12 +116,6 @@ import java.util.Calendar
 import java.util.Date
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.em
-import com.junkfood.seal.ui.common.AsyncImageImpl
-import com.junkfood.seal.ui.component.wasDirect
-import com.junkfood.seal.ui.component.ToolBadge
-import com.junkfood.seal.ui.component.PlatformBadge
 
 /** What became of the file this link produced. */
 enum class LinkStatus {
@@ -158,7 +179,7 @@ enum class LinkFilter(val labelRes: Int) {
 fun LinksHistoryPage(
     onNavigateBack: () -> Unit,
     onPick: (Task) -> Unit,
-    onRedownload: (String) -> Unit,
+    onRedownload: (List<String>) -> Unit,
 ) {
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var query by rememberSaveable { mutableStateOf("") }
@@ -169,6 +190,17 @@ fun LinksHistoryPage(
     // Held here, not inside the list's own branch, so the place survives the list being rebuilt
     // when a re-download finishes. It goes only when the person leaves the screen.
     val listState = rememberLazyListState()
+
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+    var picked by rememberSaveable { mutableStateOf(emptyList<Int>()) }
+    var opened by rememberSaveable { mutableStateOf<Int?>(null) }
+    var asked by remember { mutableStateOf(emptyList<LinkEntry>()) }
+    var detailsOf by remember { mutableStateOf<DownloadedVideoInfo?>(null) }
+    val keptSteps by ExtrasDb.dao.steps().collectAsState(emptyList())
+    val stepsOf = remember(keptSteps) { keptSteps.associate { it.path to ExtrasDb.read(it) } }
+    BackHandler(enabled = picked.isNotEmpty()) { picked = emptyList() }
 
     val downloader: DownloaderV2 = koinInject()
     val entries by
@@ -250,10 +282,61 @@ fun LinksHistoryPage(
                 }
         }
 
+    val chosen = visible.filter { it.info.id in picked }
+    detailsOf?.let { RecentDownloadDetailsDialog(listOf(it), 0) { detailsOf = null } }
+    if (asked.isNotEmpty()) {
+        DeleteRowsDialog(
+            count = asked.size,
+            withFiles = asked.any { it.status == LinkStatus.SAVED },
+            onDismiss = { asked = emptyList() },
+            onDelete = { files ->
+                val gone = asked.map { it.info }
+                asked = emptyList()
+                picked = emptyList()
+                scope.launch(Dispatchers.IO) { DatabaseUtil.deleteInfoList(gone, deleteFile = files) }
+            },
+        )
+    }
+
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
+        bottomBar = {
+            if (chosen.isNotEmpty()) {
+                SelectionActions(
+                    listOf(
+                        SelectionAction(Icons.Outlined.Refresh, stringResource(R.string.redownload)) {
+                            onRedownload(chosen.map { it.info.videoUrl }.distinct())
+                            picked = emptyList()
+                        },
+                        SelectionAction(Icons.Outlined.Share, stringResource(R.string.share)) {
+                            shareFiles(context, chosen.map { it.info.videoPath })
+                            picked = emptyList()
+                        },
+                        SelectionAction(Icons.Outlined.Link, stringResource(R.string.copy_links)) {
+                            clipboard.setText(AnnotatedString(chosen.map { it.info.videoUrl }.distinct().joinToString("\n")))
+                            context.makeToast(R.string.link_copied)
+                            picked = emptyList()
+                        },
+                        SelectionAction(Icons.Outlined.VisibilityOff, stringResource(R.string.hide)) {
+                            val gone = chosen.map { it.info }
+                            scope.launch(Dispatchers.IO) { gone.forEach { DatabaseUtil.hideItem(it) } }
+                            picked = emptyList()
+                        },
+                        SelectionAction(Icons.Outlined.Delete, stringResource(R.string.delete), danger = true) { asked = chosen },
+                    )
+                )
+            }
+        },
         topBar = {
-            LargeTopAppBar(
+            if (chosen.isNotEmpty()) {
+                SelectionTopBar(
+                    count = chosen.size,
+                    all = chosen.size == visible.size,
+                    onClose = { picked = emptyList() },
+                    onAll = { picked = if (chosen.size == visible.size) emptyList() else visible.map { it.info.id } },
+                    modifier = Modifier.statusBarsPadding(),
+                )
+            } else LargeTopAppBar(
                 title = { Text(stringResource(R.string.links_history)) },
                 navigationIcon = { BackButton(onNavigateBack) },
                 scrollBehavior = scrollBehavior,
@@ -316,12 +399,27 @@ fun LinksHistoryPage(
                 LazyColumn(
                     state = listState,
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     grouped.forEach { (day, rows) ->
                         if (day.isNotEmpty()) item(key = "h-$day") { DayHeader(day) }
-                        items(rows, key = { it.info.id }) { entry ->
-                            LinkRow(entry, downloader, onPick) { onRedownload(entry.info.videoUrl) }
+                        itemsIndexed(rows, key = { _, it -> it.info.id }) { i, entry ->
+                            val id = entry.info.id
+                            LinkRow(
+                                entry = entry,
+                                downloader = downloader,
+                                shape = rowShape(i, rows.lastIndex),
+                                kept = stepsOf[entry.info.videoPath].orEmpty(),
+                                open = opened == id,
+                                onOpen = { opened = if (opened == id) null else id },
+                                selecting = picked.isNotEmpty(),
+                                selected = id in picked,
+                                onSelect = { picked = if (id in picked) picked - id else picked + id },
+                                onPick = onPick,
+                                onDetails = { detailsOf = entry.info },
+                                onHide = { scope.launch(Dispatchers.IO) { DatabaseUtil.hideItem(entry.info) } },
+                                onDelete = { asked = listOf(entry) },
+                                onRedownload = { onRedownload(listOf(entry.info.videoUrl)) },
+                            )
                         }
                     }
                 }
@@ -414,211 +512,126 @@ private fun DayHeader(day: String) {
 }
 
 /**
- * `.lrow` -- thumbnail, title, source badge, URL and status, with a re-download action.
- *
- * The thumbnail prefers the LOCAL FILE over the remote URL: for a saved download the video is
- * already on disk, so Coil can pull a frame from it without a network round trip, and it still
- * works offline. A missing file falls back to the stored thumbnail URL, and only if both are
- * absent does the mark stand in -- an empty grey square says "broken", the mark says "no
- * preview".
+ * The same row as on the main screen, with what became of the file in front. The re-download is the
+ * action a link has; while it is on its way the row says how far it is, by which method, and shows
+ * the steps it is going through instead of the ones it went through the last time.
  */
 @Composable
 private fun LinkRow(
     entry: LinkEntry,
     downloader: DownloaderV2,
+    shape: Shape,
+    kept: List<DownloadStep>,
+    open: Boolean,
+    onOpen: () -> Unit,
+    selecting: Boolean,
+    selected: Boolean,
+    onSelect: () -> Unit,
     onPick: (Task) -> Unit,
+    onDetails: () -> Unit,
+    onHide: () -> Unit,
+    onDelete: () -> Unit,
     onRedownload: () -> Unit,
 ) {
     val live by rememberLiveDownload(entry.info.videoUrl, downloader)
+    val now = live
+    val state = now?.let { downloader.getTaskStateMap()[it.task] }
     val tokens = LocalTrawlTokens.current
     val scheme = MaterialTheme.colorScheme
-    // Stored thumbnail FIRST. It is a small image the format sheet has usually already cached,
-    // where the file path means decoding a frame out of a video that may be hundreds of
-    // megabytes. The original order preferred the file and so never reached this at all.
-    val model =
-        remember(entry) {
-            when {
-                entry.info.thumbnailUrl.isNotBlank() -> entry.info.thumbnailUrl
-                entry.status == LinkStatus.SAVED && entry.info.videoPath.isNotBlank() ->
-                    File(entry.info.videoPath)
-                else -> null
-            }
-        }
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(scheme.surface)
-                .border(1.dp, scheme.outline, RoundedCornerShape(18.dp))
-                .padding(11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            Modifier.size(64.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(scheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (model != null) {
-                AsyncImageImpl(
-                    model = model,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    painter = painterResource(R.drawable.trawl_mark),
-                    contentDescription = null,
-                    tint = scheme.primary.copy(alpha = 0.35f),
-                    modifier = Modifier.size(26.dp),
-                )
-            }
-            // A missing file still shows its thumbnail, dimmed, so the row stays recognisable
-            // instead of becoming an anonymous grey block the moment you free up space.
-            if (entry.status == LinkStatus.MISSING) {
-                Box(Modifier.fillMaxSize().background(scheme.surface.copy(alpha = 0.55f)))
-            }
-        }
-
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = entry.info.videoTitle,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight(550),
-                lineHeight = 17.5.sp,
-                color = scheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(top = 5.dp),
-            ) {
-                PlatformBadge(url = entry.info.videoUrl)
-                ToolBadge(direct = wasDirect(entry.info.extractor))
-                when (val now = live) {
-                    null -> StatusPill(entry.status, tokens.ok, tokens.warn)
-                    else -> LivePill(now)
-                }
-            }
-        }
-
-        // .lact -- one tap re-runs the link at the remembered quality. While it is on its way the
-        // button is a spinner instead, so a second tap cannot queue it twice.
-        Box(
-            Modifier.size(38.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(tokens.surfaceHigh)
-                .clickable(enabled = live?.underway != true) {
-                    val now = live
-                    when {
-                        now == null -> onRedownload()
-                        now.pick -> onPick(now.task)
-                        else -> now.again(downloader)
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (live?.underway == true) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    color = scheme.primary,
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Outlined.Refresh,
-                    contentDescription =
-                        stringResource(if (live == null) R.string.redownload else R.string.retry),
-                    tint = scheme.primary,
-                    modifier = Modifier.size(19.dp),
-                )
-            }
-        }
-        LinkMenu(entry.info.videoUrl)
-    }
-}
-
-
-/** The row's three dots: where the link leads, and the link itself. */
-@Composable
-private fun LinkMenu(url: String) {
-    var open by remember { mutableStateOf(false) }
-    val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    Box {
-        IconButton(onClick = { open = true }, modifier = Modifier.size(28.dp)) {
-            Icon(
-                imageVector = Icons.Outlined.MoreVert,
-                contentDescription = stringResource(R.string.show_more_actions),
-                tint = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.size(20.dp),
-            )
+    val clipboard = LocalClipboardManager.current
+    val saved = entry.status == LinkStatus.SAVED
+    var saveAudio by remember { mutableStateOf(false) }
+    if (saveAudio) SaveAudioSheet(entry.info) { saveAudio = false }
+
+    // Stored thumbnail FIRST. It is a small image the format sheet has usually already cached,
+    // where the file path means decoding a frame out of a video that may be hundreds of megabytes.
+    val picture: Any? =
+        remember(entry) {
+            entry.info.thumbnailUrl.ifBlank { null } ?: entry.info.videoPath.takeIf { saved && it.isNotBlank() }?.let(::File)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            OpenLinkMenuItem(url) { open = false }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.copy_link)) },
-                onClick = {
-                    clipboard.setText(AnnotatedString(url))
-                    context.makeToast(R.string.link_copied)
-                    open = false
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Link,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.tertiary,
-                    )
-                },
-            )
+    val (word, color) =
+        when (now?.phase) {
+            null -> if (saved) stringResource(R.string.filter_saved) to tokens.ok else stringResource(R.string.filter_missing) to tokens.warn
+            LiveDownload.Phase.QUEUED ->
+                (if (now.attempt > 0) stringResource(R.string.retrying_count, now.attempt) else stringResource(R.string.bubble_queued)) to scheme.secondary
+            LiveDownload.Phase.DOWNLOADING -> stringResource(R.string.status_downloading) to scheme.primary
+            LiveDownload.Phase.PAUSED -> stringResource(R.string.status_paused) to tokens.warn
+            LiveDownload.Phase.FAILED -> (failedAt(state?.steps.orEmpty()) ?: stringResource(R.string.bubble_failed)) to tokens.bad
         }
+    val method = methodName(DownloadSteps.methodOf(state?.steps.orEmpty()) ?: methodOf(entry.info.extractor))
+    // The method first: a long site name may be cut off, and the filter above names it too.
+    val line = buildAnnotatedString {
+        withStyle(SpanStyle(color = color, fontWeight = FontWeight.SemiBold)) { append(word) }
+        append(" \u00b7 $method \u00b7 ${entry.site}")
     }
-}
-
-@Composable
-private fun StatusPill(status: LinkStatus, ok: Color, warn: Color) {
-    val (label, color) =
-        when (status) {
-            LinkStatus.SAVED -> stringResource(R.string.filter_saved) to ok
-            LinkStatus.MISSING -> stringResource(R.string.filter_missing) to warn
-        }
-    Pill(label, color)
-}
-
-/** What the queue is doing with this link, in the place of Saved or Missing. */
-@Composable
-private fun LivePill(live: LiveDownload) {
-    val tokens = LocalTrawlTokens.current
-    val scheme = MaterialTheme.colorScheme
-    when (live.phase) {
-        LiveDownload.Phase.QUEUED ->
-            Pill(
-                if (live.attempt > 0) stringResource(R.string.retrying_count, live.attempt)
-                else stringResource(R.string.bubble_queued),
-                scheme.secondary,
-            )
-        LiveDownload.Phase.DOWNLOADING ->
-            Pill(live.percent?.let { "$it%" } ?: stringResource(R.string.status_downloading), scheme.primary)
-        LiveDownload.Phase.PAUSED -> Pill(stringResource(R.string.status_paused), scheme.secondary)
-        LiveDownload.Phase.FAILED -> Pill(stringResource(R.string.bubble_failed), tokens.bad)
-    }
-}
-
-@Composable
-private fun Pill(label: String, color: Color) {
-    Text(
-        text = label.uppercase(),
-        fontSize = 9.sp,
-        fontWeight = FontWeight.W700,
-        color = color,
-        modifier =
-            Modifier.clip(RoundedCornerShape(50))
-                .background(color.copy(alpha = 0.12f))
-                .padding(horizontal = 8.dp, vertical = 3.dp),
+    DownloadRow(
+        title = entry.info.videoTitle,
+        line = line,
+        lineColor = scheme.onSurfaceVariant,
+        picture = picture,
+        // A missing file still shows its picture, dimmed, so the row stays recognisable.
+        faded = !saved && now == null,
+        shape = shape,
+        onClick = {
+            when {
+                selecting -> onSelect()
+                saved -> FileUtil.openFile(entry.info.videoPath) { context.makeToast(R.string.file_unavailable) }
+            }
+        },
+        onLongClick = onSelect,
+        selecting = selecting,
+        selected = selected,
+        progress =
+            when (now?.phase) {
+                LiveDownload.Phase.DOWNLOADING, LiveDownload.Phase.PAUSED -> now.percent?.let { it / 100f } ?: -1f
+                else -> null
+            },
+        paused = now?.phase == LiveDownload.Phase.PAUSED,
+        steps = state?.steps?.ifEmpty { null } ?: kept,
+        open = open,
+        onOpen = onOpen,
+        action = {
+            if (now?.underway == true) {
+                Box(Modifier.size(width = 36.dp, height = 44.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), color = scheme.primary, strokeWidth = 2.dp)
+                }
+            } else {
+                RowAction(
+                    Icons.Outlined.Refresh,
+                    stringResource(if (now == null) R.string.redownload else R.string.retry),
+                    onClick = {
+                        when {
+                            now == null -> onRedownload()
+                            now.pick -> onPick(now.task)
+                            else -> now.again(downloader)
+                        }
+                    },
+                )
+            }
+        },
+        menu = { close ->
+            @Composable
+            fun item(name: Int, icon: ImageVector, act: () -> Unit) =
+                DropdownMenuItem(
+                    text = { Text(stringResource(name)) },
+                    leadingIcon = { Icon(icon, null, tint = scheme.secondary) },
+                    onClick = {
+                        close()
+                        act()
+                    },
+                )
+            item(R.string.details, Icons.Outlined.Info, onDetails)
+            if (saved && entry.kind == MediaKind.VIDEO) item(R.string.save_as_audio, Icons.Outlined.MusicNote) { saveAudio = true }
+            if (saved) item(R.string.share, Icons.Outlined.Share) { shareFiles(context, listOf(entry.info.videoPath)) }
+            item(R.string.copy_link, Icons.Outlined.Link) {
+                clipboard.setText(AnnotatedString(entry.info.videoUrl))
+                context.makeToast(R.string.link_copied)
+            }
+            OpenLinkMenuItem(entry.info.videoUrl) { close() }
+            item(R.string.hide, Icons.Outlined.VisibilityOff, onHide)
+            item(R.string.delete, Icons.Outlined.Delete, onDelete)
+        },
     )
 }
 
