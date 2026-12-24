@@ -374,6 +374,11 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     }
 
     override fun enqueue(task: Task, state: Task.State) {
+        PageWatch.tookPlaceOf(task.url)?.let { failed ->
+            taskStateMap.toMap().forEach { (old, was) ->
+                if (old.url == failed && (was.downloadState is Error || was.downloadState is Canceled)) remove(old)
+            }
+        }
         taskStateMap += task to state
         announce()
     }

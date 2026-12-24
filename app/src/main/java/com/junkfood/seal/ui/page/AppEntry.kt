@@ -3,12 +3,14 @@ package com.junkfood.seal.ui.page
 // Modified by the Trawl project on 2026-08-25 (GPL-3.0 section 5(a)).
 // Changes: dropped the donation destinations and the home screen's support shortcut.
 
+import com.junkfood.seal.util.DownloadType
+import com.junkfood.seal.ui.page.browser.FOR_SITE
+import com.junkfood.seal.ui.page.browser.FOR_NEW
 import androidx.compose.runtime.CompositionLocalProvider
 import com.junkfood.seal.ui.component.LocalOpenInTrawl
 import com.junkfood.seal.ui.page.browser.BrowserLibraryPage
 import com.junkfood.seal.ui.page.browser.BrowserPage
 import android.net.Uri
-import android.webkit.CookieManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -71,7 +73,6 @@ import com.junkfood.seal.ui.page.settings.interaction.InteractionPreferencePage
 import com.junkfood.seal.ui.page.settings.network.CookieProfilePage
 import com.junkfood.seal.ui.page.settings.network.CookiesViewModel
 import com.junkfood.seal.ui.page.settings.network.NetworkPreferences
-import com.junkfood.seal.ui.page.settings.network.WebViewPage
 import com.junkfood.seal.ui.page.settings.extras.TrawlExtrasPage
 import com.junkfood.seal.ui.page.settings.security.SecuritySettingsPage
 import com.junkfood.seal.ui.page.settings.troubleshooting.TroubleShootingPage
@@ -213,19 +214,33 @@ fun AppEntry(dialogViewModel: DownloadDialogViewModel) {
                     )
                 }
                 animatedComposable(
-                    "${Route.BROWSER}?${Route.PAGE_URL}={${Route.PAGE_URL}}",
+                    "${Route.BROWSER}?${Route.PAGE_URL}={${Route.PAGE_URL}}&${Route.FOR_COOKIES}={${Route.FOR_COOKIES}}",
                     arguments =
                         listOf(
                             navArgument(Route.PAGE_URL) {
                                 type = NavType.StringType
                                 defaultValue = ""
-                            }
+                            },
+                            navArgument(Route.FOR_COOKIES) {
+                                type = NavType.StringType
+                                defaultValue = ""
+                            },
                         ),
                 ) {
                     BrowserPage(
                         url = it.arguments?.getString(Route.PAGE_URL).orEmpty(),
                         onNavigateBack = onNavigateBack,
                         onOpenLibrary = { navController.navigate(Route.BROWSER_LIBRARY) { launchSingleTop = true } },
+                        onOpenCookies = { navController.navigate(Route.COOKIE_PROFILE) { launchSingleTop = true } },
+                        onDownload = { link, sound ->
+                            dialogViewModel.postAction(
+                                DownloadDialogViewModel.Action.ShowSheet(
+                                    listOf(link),
+                                    caught = if (sound) DownloadType.Audio else DownloadType.Video,
+                                )
+                            )
+                        },
+                        forCookies = it.arguments?.getString(Route.FOR_COOKIES).orEmpty(),
                     )
                 }
                 animatedComposable(Route.BROWSER_LIBRARY) { BrowserLibraryPage(onNavigateBack) }
@@ -413,15 +428,13 @@ fun NavGraphBuilder.settingsGraph(
         animatedComposable(Route.COOKIE_PROFILE) {
             CookieProfilePage(
                 cookiesViewModel = cookiesViewModel,
-                navigateToCookieGeneratorPage = { onNavigateTo(Route.COOKIE_GENERATOR_WEBVIEW) },
+                onAddSite = { onNavigateTo("${Route.BROWSER}?${Route.FOR_COOKIES}=$FOR_NEW") },
+                onOpenSite = {
+                    val page = if ("://" in it) it else "https://$it"
+                    onNavigateTo("${Route.BROWSER}?${Route.PAGE_URL}=${Uri.encode(page)}&${Route.FOR_COOKIES}=$FOR_SITE")
+                },
             ) {
                 onNavigateBack()
-            }
-        }
-        animatedComposable(Route.COOKIE_GENERATOR_WEBVIEW) {
-            WebViewPage(cookiesViewModel = cookiesViewModel) {
-                onNavigateBack()
-                CookieManager.getInstance().flush()
             }
         }
         animatedComposable(Route.DIRECT_SITES) { DirectSitesPage(onNavigateBack = onNavigateBack) }

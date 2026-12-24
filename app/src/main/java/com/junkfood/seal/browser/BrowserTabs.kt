@@ -109,6 +109,25 @@ object BrowserTabs {
         remember()
     }
 
+    /**
+     * A window a page asked for. It is a tab from the start, only not shown yet, so the page that opened
+     * it can still talk to it: a "Continue with..." sign-in is lost otherwise. [fine] judges where it goes.
+     */
+    internal fun window(from: BrowserTab, fine: (String) -> Boolean): WebView? {
+        if (all.size >= MOST) {
+            App.context.makeToast(App.context.getString(R.string.browser_tabs_full, MOST))
+            return null
+        }
+        val tab = BrowserTab(next++)
+        return tab.hold(from) { to ->
+            if (to.startsWith("http") && fine(to) && all.size < MOST) {
+                all += tab
+                show(tab.id)
+                true
+            } else false
+        }
+    }
+
     fun mute(id: Int, on: Boolean) {
         of(id)?.mute(on)
     }
@@ -189,6 +208,20 @@ class BrowserTab(val id: Int) {
         view.loadUrl(link)
     }
 
+    /** The tab whose page opened this one, and what is asked before it is shown. */
+    private var opener: BrowserTab? = null
+    private var judge: ((String) -> Boolean)? = null
+
+    internal fun hold(from: BrowserTab, fine: (String) -> Boolean): WebView {
+        opener = from
+        judge = fine
+        return make(place).also {
+            web = it
+            // One that never goes anywhere is not kept for ever.
+            it.postDelayed({ if (judge != null) end() }, 20_000)
+        }
+    }
+
     internal fun enter() {
         waiting?.let(::go)
         web?.onResume()
@@ -223,6 +256,7 @@ class BrowserTab(val id: Int) {
         desktop = on
         val view = web ?: return
         view.settings.userAgentString = if (on) DESKTOP else BrowserTabs.agent
+        ChromeLike.brand(view, mobile = !on)
         view.settings.useWideViewPort = true
         view.settings.loadWithOverviewMode = on
         view.reload()
@@ -269,6 +303,10 @@ class BrowserTab(val id: Int) {
                 userAgentString = BrowserTabs.agent
             }
             CookieManager.getInstance().setAcceptCookie(true)
+            // A cookie notice or a sign-in is often a frame from elsewhere, and its answer has to last.
+            // The shield still stops the trackers among them.
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            ChromeLike.attach(this)
             guard = PageShield.Guard(this).apply { attach() }
             catch = PageCatch(scope).also { it.listenTo(this) }
             // Named in full: in here a bare `id` is the view's own, and every page would answer for tab -1.
@@ -303,6 +341,15 @@ class BrowserTab(val id: Int) {
         }
 
         override fun onPageStarted(view: WebView, started: String, favicon: Bitmap?) {
+            judge?.let { ask ->
+                if (started == "about:blank") return
+                judge = null
+                if (!ask(started)) {
+                    view.stopLoading()
+                    view.post { end() }
+                    return
+                }
+            }
             title = ShieldRules.site(started)
             guard?.opened()
             moved(started)
@@ -338,21 +385,26 @@ class BrowserTab(val id: Int) {
         override fun onCreateWindow(view: WebView, isDialog: Boolean, byTap: Boolean, result: Message): Boolean {
             if (!byTap) return false
             windowAt = SystemClock.elapsedRealtime()
-            // It only says where it wants to go once it has a window, so it gets one nobody sees.
-            val probe = WebView(view.context)
-            probe.webViewClient =
-                object : WebViewClient() {
-                    override fun onPageStarted(v: WebView, to: String, icon: Bitmap?) {
-                        v.stopLoading()
-                        val stop = guard?.let { it.on && ShieldRules.site(to) != ShieldRules.site(url) && !ShieldRules.isTrustedWindow(to) } ?: false
-                        if (stop) App.context.makeToast(R.string.page_ad_stopped)
-                        else if (to.startsWith("http")) BrowserTabs.open(to)
-                        v.post { v.destroy() }
-                    }
-                }
-            (result.obj as WebView.WebViewTransport).webView = probe
+            // It only says where it wants to go once it has a window, so it gets one nobody sees yet.
+            val window =
+                BrowserTabs.window(this@BrowserTab) { to ->
+                    val stop = guard?.let { it.on && ShieldRules.site(to) != ShieldRules.site(url) && !ShieldRules.isTrustedWindow(to) } ?: false
+                    if (stop) App.context.makeToast(R.string.page_ad_stopped)
+                    !stop
+                } ?: return false
+            (result.obj as WebView.WebViewTransport).webView = window
             result.sendToTarget()
             return true
+        }
+
+        /** A sign-in window that is done goes back to the page it was for. */
+        override fun onCloseWindow(window: WebView) {
+            val back = opener ?: return
+            // Not from inside its own call: closing it takes the page down.
+            window.post {
+                BrowserTabs.close(this@BrowserTab)
+                BrowserTabs.show(back.id)
+            }
         }
     }
 

@@ -183,6 +183,7 @@ const val PAGE_SHIELD = "page_shield"
 const val PAGE_SHIELD_OFF = "page_shield_off"
 const val PAGE_SHIELD_STATE = "page_shield_state"
 const val BROWSER_TABS = "browser_tabs"
+const val COOKIE_SITES_OFF = "cookie_sites_off"
 const val PORNHUB_CDN_FIRST = "pornhub_cdn_first"
 // Paste a copied link straight into the floating panel's field when it opens. Default ON: it
 // fills a text field and nothing more, so there is nothing to protect the user from. Only

@@ -271,7 +271,7 @@
     <string name="remove_cookie_profile_desc">Remove this entry for \"%1$s\"? Please note that the cookies stored for this site will not be cleared.</string>
     <string name="custom_command_enabled_hint">Some options are unavailable when using custom command</string>
     <string name="how_does_it_work">How does it work?</string>
-    <string name="cookies_usage_msg">Downloading from some sites requires account authentication information. Click \"Generate new cookies\", enter the URL of the website and then log in with your account in the browser page, the app will generate it for you.</string>
+    <string name="cookies_usage_msg">Some sites only give a video to somebody who is signed in. Tap \"Add a site\", sign in to it in the browser, then tap \"Use for downloads\". Trawl then uses those cookies for downloads from that site, and only there.</string>
     <string name="custom_command_usage_msg">yt-dlp is a powerful command-line tool for downloading videos. Trawl makes it easier to use yt-dlp by providing an intuitive GUI, presets for common commands, and other additional features.\n\nFor advanced usage of yt-dlp, Trawl allows you to create, save and execute custom command templates directly, just like in a terminal.\n\nWhen using custom commands, most of the GUI options and features would be disabled.</string>
     <string name="telegram_channel">Telegram channel</string>
     <string name="youtube_channel">YouTube channel</string>
@@ -1017,6 +1017,28 @@
     <string name="browser_clear_files">Saved parts of pages</string>
     <string name="browser_clear_files_desc">Pages load fresh the next time</string>
     <string name="browser_clear_keeps">Your downloads, bookmarks and unfinished recordings stay.</string>
+    <string name="cookies_add_site">Add a site</string>
+    <string name="cookies_add_site_desc">Opens the browser, so you can sign in</string>
+    <string name="cookies_open_browser">Open it in the browser</string>
+    <string name="cookies_add_go">Go to the site you want to sign in to.</string>
+    <string name="cookies_add_hint">Sign in to the site, then add it.</string>
+    <string name="cookies_use">Use for downloads</string>
+    <string name="cookies_use_desc">Downloads from this site go out signed in, as you are here</string>
+    <string name="cookies_use_note">Some sites limit accounts they see downloading a lot.</string>
+    <string name="cookies_site_on">%1$s is on for downloads</string>
+    <string name="cookies_none_here">No cookies from this site yet</string>
+    <string name="cookies_sign_in_again">No cookies yet. Tap to sign in</string>
+    <string name="cookies_sign_out">Sign out of this site</string>
+    <string name="cookies_signed_out">Signed out of %1$s</string>
+    <string name="cookies_all">All cookies</string>
+    <plurals name="cookies_here">
+        <item quantity="one">%1$d cookie from this site</item>
+        <item quantity="other">%1$d cookies from this site</item>
+    </plurals>
+    <plurals name="cookies_from_browser">
+        <item quantity="one">%1$d cookie from the browser</item>
+        <item quantity="other">%1$d cookies from the browser</item>
+    </plurals>
     <string name="reddot_trawl">RedDot - Trawl</string>
     <string name="reddot_catch_mode">Catch mode: press and hold a preview</string>
     <string name="reddot_mute">Sound of this page on or off</string>

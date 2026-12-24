@@ -250,9 +250,9 @@ fun FormatPage(
     videoInfo: VideoInfo,
     downloader: DownloaderV2 = koinInject(),
     onNavigateBack: () -> Unit = {},
+    audioOnly: Boolean = EXTRACT_AUDIO.getBoolean(),
 ) {
     if (videoInfo.formats.isNullOrEmpty()) return
-    val audioOnly = EXTRACT_AUDIO.getBoolean()
     val mergeAudioStream = MERGE_MULTI_AUDIO_STREAM.getBoolean()
     val subtitleLanguageRegex = SUBTITLE_LANGUAGE.getString()
     val downloadSubtitle = SUBTITLE.getBoolean()

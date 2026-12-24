@@ -29,6 +29,7 @@ import com.junkfood.seal.Downloader.toNotificationId
 import com.junkfood.seal.R
 import com.junkfood.seal.database.objects.CommandTemplate
 import com.junkfood.seal.database.objects.DownloadedVideoInfo
+import com.junkfood.seal.browser.CookieSites
 import com.junkfood.seal.ui.page.settings.network.Cookie
 import com.junkfood.seal.util.FileUtil.getArchiveFile
 import com.junkfood.seal.util.FileUtil.getConfigFile
@@ -853,7 +854,7 @@ object DownloadUtil {
         // Fetch all saved profile URLs from Room first — we need to know whether any
         // profile uses manual cookies before deciding if hasCookies() matters.
         val profiles = runBlocking(Dispatchers.IO) {
-            DatabaseUtil.getCookieProfileList()
+            DatabaseUtil.getCookieProfileList().filter(CookieSites::isOn)
         }
 
         if (profiles.isEmpty()) {
@@ -912,13 +913,15 @@ object DownloadUtil {
             val host = Uri.parse(rawUrl).host ?: continue
 
             // Query both the plain and www-prefixed variants because some sites set their
-            // session cookies on "facebook.com" while others use "www.facebook.com".
+            // session cookies on "facebook.com" while others use "www.facebook.com". A sign-in made in
+            // Trawl's browser may be on the phone site.
             val urlVariants = buildList {
                 add(rawUrl)
                 if (host.startsWith("www.")) {
                     add(rawUrl.replaceFirst("://www.", "://"))
                 } else {
                     add(rawUrl.replaceFirst("://", "://www."))
+                    add(rawUrl.replaceFirst("://", "://m."))
                 }
             }
 

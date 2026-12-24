@@ -230,11 +230,13 @@ data class Config(
         },
     val useFormatSelection: Boolean = FORMAT_SELECTION.getBoolean(),
     val savedLinks: Set<String> = PreferenceUtil.getSavedLinks(),
+    /** Whether the type picked here is the next one's start too. */
+    val keeps: Boolean = true,
 ) {
     companion object {
         fun updatePreferences(newValue: Config, oldValue: Config) {
             with(newValue) {
-                if (downloadType != oldValue.downloadType) {
+                if (keeps && downloadType != oldValue.downloadType) {
                     downloadType?.let { PreferenceUtil.updateDownloadType(it) }
                 }
                 if (useFormatSelection != oldValue.useFormatSelection) {
@@ -625,6 +627,7 @@ fun FormatPage(
         FormatPage(
             modifier = modifier,
             videoInfo = state.info,
+            audioOnly = state.audioOnly ?: EXTRACT_AUDIO.getBoolean(),
             onNavigateBack = {
                 scope.launch { sheetState.hide() }.invokeOnCompletion { onDismissRequest() }
             },
@@ -748,7 +751,7 @@ private fun ConfigurePage(
             selectedType = selectedType,
             onSelect = {
                 selectedType = it
-                EXTRACT_AUDIO.updateBoolean(it == Audio)
+                if (config.keeps) EXTRACT_AUDIO.updateBoolean(it == Audio)
             },
         )
         Spacer(Modifier.height(4.dp))

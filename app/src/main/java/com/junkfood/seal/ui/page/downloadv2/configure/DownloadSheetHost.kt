@@ -2,6 +2,7 @@ package com.junkfood.seal.ui.page.downloadv2.configure
 
 // NEW FILE (Trawl project, 2026-12-22). The body was the end of NewHomePage until then.
 
+import com.junkfood.seal.util.DownloadType
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -46,7 +47,10 @@ fun DownloadSheetHost(dialogViewModel: DownloadDialogViewModel) {
         DownloadDialog(
             state = dialogState,
             sheetState = sheetState,
-            config = Config(),
+            config =
+                dialogViewModel.caught?.let {
+                    Config(downloadType = it, typeEntries = listOf(DownloadType.Audio, DownloadType.Video), keeps = false)
+                } ?: Config(),
             preferences = preferences,
             onPreferencesUpdate = { preferences = it },
             onActionPost = { dialogViewModel.postAction(it) },

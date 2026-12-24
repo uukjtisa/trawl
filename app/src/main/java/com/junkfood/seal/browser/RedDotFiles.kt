@@ -147,15 +147,15 @@ internal object RedDotFiles : KoinComponent {
                 }
                 val seconds = asked["duration"].text?.toDoubleOrNull() ?: found.seconds
                 val media = PageWatch.media(page, asked["title"].text.orEmpty(), asked["thumb"].text?.takeIf { it.startsWith("http") }, found, seconds)
-                val prefs = DownloadUtil.DownloadPreferences.createFromPreferences()
-                koinGet<DownloaderV2>()
-                    .enqueue(
-                        Task(
-                            url = PageWatch.keep(page, media),
-                            preferences = if (asked["sound"].text == "true") prefs.copy(extractAudio = true) else prefs,
-                        )
-                    )
-                App.context.makeToast(R.string.page_queued)
+                val link = PageWatch.keep(page, media)
+                val sound = asked["sound"].text == "true"
+                RedDotHost.onCopy?.invoke(link, sound)
+                    ?: run {
+                        // The browser was left meanwhile, so nobody is there to ask.
+                        val prefs = DownloadUtil.DownloadPreferences.createFromPreferences().copy(extractAudio = sound)
+                        koinGet<DownloaderV2>().enqueue(Task(url = link, preferences = prefs))
+                        App.context.makeToast(R.string.page_queued)
+                    }
                 answer(true)
             }
         }

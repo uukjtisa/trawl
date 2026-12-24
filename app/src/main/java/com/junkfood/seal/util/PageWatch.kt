@@ -94,6 +94,15 @@ internal object PageWatch {
         return url
     }
 
+    private val instead = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    /** [link] was found for a download that failed as [failed], whose card it takes once it is queued. */
+    fun replaces(link: String, failed: String) {
+        instead[link] = failed
+    }
+
+    fun tookPlaceOf(link: String): String? = instead.remove(link)
+
     /** Whether [id] is a video this route found: its addresses have to come from here again. */
     fun isOurs(id: String) = id.startsWith(ID)
 

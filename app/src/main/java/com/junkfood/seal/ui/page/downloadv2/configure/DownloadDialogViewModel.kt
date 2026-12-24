@@ -1,5 +1,6 @@
 package com.junkfood.seal.ui.page.downloadv2.configure
 
+import com.junkfood.seal.util.DownloadType
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.junkfood.seal.App
@@ -38,7 +39,8 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
         data class PlaylistSelection(val result: PlaylistResult) : SelectionState
 
-        data class FormatSelection(val info: VideoInfo) : SelectionState
+        /** [audioOnly] null: as the download settings say. */
+        data class FormatSelection(val info: VideoInfo, val audioOnly: Boolean? = null) : SelectionState
 
         /**
          * The format screen for a route one of Trawl's own resolvers claims.
@@ -98,7 +100,11 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
     sealed interface Action {
         data object HideSheet : Action
 
-        data class ShowSheet(val urlList: List<String>? = null) : Action
+        /**
+         * [caught] is set by the browser: one video is in hand, and this is what it starts as. The last
+         * choice made elsewhere has no say in it, and this one is not kept for elsewhere.
+         */
+        data class ShowSheet(val urlList: List<String>? = null, val caught: DownloadType? = null) : Action
 
         data class ProceedWithURLs(val urlList: List<String>) : Action
 
@@ -328,7 +334,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                     .onSuccess { info ->
                         withContext(Dispatchers.Main) {
                             mSelectionStateFlow.update {
-                                SelectionState.FormatSelection(info = info)
+                                SelectionState.FormatSelection(info = info, audioOnly = audioOnly)
                             }
                             hideDialog()
                         }
@@ -364,6 +370,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                 }
             }
             urlList.forEach { downloader.enqueue(Task(url = it, preferences = preferences)) }
+            if (caught != null) App.context.makeToast(R.string.page_queued)
             resetSelectionState()
             closeSheet()
         }
@@ -444,7 +451,12 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         }
     }
 
+    /** What the browser's video starts as, null for any other link. */
+    var caught: DownloadType? = null
+        private set
+
     private fun showDialog(action: Action.ShowSheet) {
+        caught = action.caught
         val urlList = action.urlList
         if (!urlList.isNullOrEmpty()) {
             mSheetStateFlow.update { SheetState.Configure(urlList) }

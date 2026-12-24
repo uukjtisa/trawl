@@ -1,5 +1,13 @@
 package com.junkfood.seal.ui.page.settings.network
 
+import com.junkfood.seal.ui.component.PreferenceItem
+import com.junkfood.seal.browser.CookieSites
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material3.Switch
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import android.content.res.Configuration
 import android.webkit.CookieManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -32,7 +40,6 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DeleteForever
 import androidx.compose.material.icons.outlined.FileCopy
 import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.GeneratingTokens
 import androidx.compose.material.icons.outlined.HelpOutline
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -122,7 +129,9 @@ import kotlinx.coroutines.withContext
 @Composable
 fun CookieProfilePage(
     cookiesViewModel: CookiesViewModel,
-    navigateToCookieGeneratorPage: () -> Unit = {},
+    /** To the browser: to sign in to a new site, or to the one at this address. */
+    onAddSite: () -> Unit = {},
+    onOpenSite: (String) -> Unit = {},
     onNavigateBack: () -> Unit = {},
 ) {
     val scrollBehavior =
@@ -303,32 +312,52 @@ fun CookieProfilePage(
                     },
                 )
             }
+            item {
+                PreferenceItem(
+                    title = stringResource(R.string.cookies_add_site),
+                    description = stringResource(R.string.cookies_add_site_desc),
+                    icon = Icons.Outlined.Add,
+                    onClick = onAddSite,
+                )
+            }
             itemsIndexed(cookies) { _, item ->
-                PreferenceItemVariant(
-                    modifier = Modifier.padding(vertical = 4.dp),
-                    title = item.url,
+                val pasted = item.content.isNotEmpty()
+                SiteRow(
+                    title = CookieSites.siteOf(item.url).ifEmpty { item.url },
                     // Show badge when the profile has manually pasted cookies so the
                     // user knows this profile does not rely on the in-app browser.
-                    description = if (item.content.isNotEmpty())
-                        stringResource(R.string.manual_cookies_active) else null,
+                    about =
+                        if (pasted) stringResource(R.string.manual_cookies_active)
+                        else CookieSites.count(item.url).let {
+                            if (it == 0) stringResource(R.string.cookies_sign_in_again) else pluralStringResource(R.plurals.cookies_from_browser, it, it)
+                        },
+                    on = CookieSites.isOn(item),
+                    onSwitch = {
+                        CookieSites.switch(item, it)
+                        if (it) isCookieEnabled = true
+                        cookieRefreshKey++
+                    },
+                    // Pasted cookies are not in the browser, so there is nothing to see there.
                     onClick = {
+                        cookiesViewModel.setEditingProfile(item)
+                        if (pasted) showEditDialog = true else onOpenSite(item.url)
+                    },
+                    onEdit = {
                         cookiesViewModel.setEditingProfile(item)
                         showEditDialog = true
                     },
-                    onClickLabel = stringResource(id = R.string.edit),
-                    onLongClick = {
+                    onRemove = {
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                         cookiesViewModel.setEditingProfile(item)
                         showDeleteDialog = true
                     },
-                    onLongClickLabel = stringResource(R.string.remove),
                 )
             }
 
             item {
                 PreferenceItemVariant(
-                    title = stringResource(id = R.string.generate_new_cookies),
-                    icon = Icons.Outlined.Add,
+                    title = stringResource(id = R.string.paste_cookies_manually),
+                    icon = Icons.Outlined.ContentPaste,
                 ) {
                     cookiesViewModel.setEditingProfile()
                     showEditDialog = true
@@ -353,7 +382,7 @@ fun CookieProfilePage(
             navigateToCookieGeneratorPage = {
                 showEditDialog = false
                 cookiesViewModel.updateCookieProfile()
-                navigateToCookieGeneratorPage()
+                onOpenSite(state.editingCookieProfile.url)
             },
             onPasteCookiesManually = {
                 showEditDialog = false
@@ -395,6 +424,38 @@ fun CookieProfilePage(
     }
 }
 
+/** A site downloads may use the cookies of. A tap shows it, the switch pauses it, a long press has the rest. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SiteRow(
+    title: String,
+    about: String,
+    on: Boolean,
+    onSwitch: (Boolean) -> Unit,
+    onClick: () -> Unit,
+    onEdit: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth()
+            .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = stringResource(R.string.show_more_actions))
+            .padding(horizontal = 24.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(about, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text(stringResource(R.string.edit)) }, leadingIcon = { Icon(Icons.Outlined.Edit, null) }, onClick = { menu = false; onEdit() })
+                DropdownMenuItem(text = { Text(stringResource(R.string.remove)) }, leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { menu = false; onRemove() })
+            }
+        }
+        Switch(checked = on, onCheckedChange = onSwitch)
+    }
+}
+
 @Composable
 fun CookieGeneratorDialog(
     cookiesViewModel: CookiesViewModel,
@@ -433,8 +494,8 @@ fun CookieGeneratorDialog(
                 // Option 1: generate via the in-app WebView browser
                 TextButtonWithIcon(
                     onClick = { navigateToCookieGeneratorPage() },
-                    icon = Icons.Outlined.GeneratingTokens,
-                    text = stringResource(id = R.string.generate_new_cookies),
+                    icon = Icons.Outlined.Language,
+                    text = stringResource(id = R.string.cookies_open_browser),
                 )
 
                 // Option 2: paste cookies from an external browser (Firefox, Kiwi…)

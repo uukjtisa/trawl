@@ -86,6 +86,9 @@ object RedDotHost {
     /** The panel asked to be closed from inside. */
     var onClosePanel: (() -> Unit)? = null
 
+    /** A direct copy was asked for: its link, and whether only the sound is wanted. */
+    var onCopy: ((String, Boolean) -> Unit)? = null
+
     /** Tabs with a recording going, and how much it has: "0:12". */
     val recording = mutableStateMapOf<Int, String>()
 

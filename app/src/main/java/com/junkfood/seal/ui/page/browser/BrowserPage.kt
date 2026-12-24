@@ -2,6 +2,13 @@ package com.junkfood.seal.ui.page.browser
 
 // NEW FILE (Trawl project, 2026-12-23). Not inherited from upstream.
 
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import com.junkfood.seal.ui.component.SealModalBottomSheet
+import com.junkfood.seal.util.DatabaseUtil
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material.icons.outlined.Cookie
+import com.junkfood.seal.browser.CookieSites
 import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
@@ -97,21 +104,17 @@ import com.junkfood.seal.browser.RedDotHost
 import com.junkfood.seal.browser.WebAddress
 import com.junkfood.seal.database.ExtrasDb
 import com.junkfood.seal.database.PageBookmark
-import com.junkfood.seal.download.DownloaderV2
-import com.junkfood.seal.download.Task
 import com.junkfood.seal.ui.component.OpenLinkMenuItem
 import com.junkfood.seal.ui.component.SealDialog
 import com.junkfood.seal.ui.theme.TrawlShape
-import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.PageMedia
 import com.junkfood.seal.util.PageWatch
 import com.junkfood.seal.util.PageWatchRules
 import com.junkfood.seal.util.ShieldRules
 import com.junkfood.seal.util.makeToast
 import kotlinx.coroutines.launch
-import org.koin.compose.koinInject
 
-private enum class Sheet { TABS, SHIELD, CLEAR }
+private enum class Sheet { TABS, SHIELD, CLEAR, COOKIES }
 
 /**
  * Trawl's own browser: for getting to a video and taking it, and for nothing else. It has RedDot and
@@ -124,24 +127,35 @@ fun BrowserPage(
     url: String,
     onNavigateBack: () -> Unit,
     onOpenLibrary: () -> Unit,
-    downloader: DownloaderV2 = koinInject(),
+    onOpenCookies: () -> Unit,
+    /** Asks how a video is to be saved, sound first when true. */
+    onDownload: (String, Boolean) -> Unit,
+    /** Opened from the cookies page: to add a site, or to see one's. */
+    forCookies: String = "",
 ) {
     val context = LocalContext.current
     var arrived by rememberSaveable { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<Sheet?>(null) }
     var finding by remember { mutableStateOf(false) }
     val pull = rememberRedDotPull()
+    var adding by rememberSaveable { mutableStateOf(forCookies == FOR_NEW) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(url) {
         BrowserTabs.restore()
         // Coming back from the history page must not open the same page again.
-        if (url.isNotEmpty() && !arrived) BrowserTabs.openFor(url)
+        if (!arrived) {
+            if (url.isNotEmpty()) BrowserTabs.openFor(url) else if (adding) BrowserTabs.open()
+            if (forCookies == FOR_SITE) sheet = Sheet.COOKIES
+        }
         arrived = true
     }
     DisposableEffect(Unit) {
         RedDotHost.onClosePanel = { pull.go(false) }
+        RedDotHost.onCopy = onDownload
         onDispose {
             RedDotHost.onClosePanel = null
+            RedDotHost.onCopy = null
             RedDotHost.panelHidden()
         }
     }
@@ -158,14 +172,9 @@ fun BrowserPage(
         val link =
             if (PageWatchRules.isYouTubePage(media.source) && !PageWatchRules.isYouTube(media.source)) media.source
             else PageWatch.keep(page, media)
-        // The one that failed is what this page was opened for; this takes its place.
-        tab?.replacing?.let { failed ->
-            downloader.getTaskStateMap().toMap().forEach { (task, state) ->
-                if (task.url == failed && (state.downloadState is Task.DownloadState.Error || state.downloadState is Task.DownloadState.Canceled)) downloader.remove(task)
-            }
-        }
-        downloader.enqueue(Task(url = link, preferences = DownloadUtil.DownloadPreferences.createFromPreferences()))
-        context.makeToast(R.string.page_queued)
+        // The one that failed is what this page was opened for; this takes its place once it is queued.
+        tab?.replacing?.let { PageWatch.replaces(link, it) }
+        onDownload(link, false)
     }
 
     BackHandler {
@@ -194,11 +203,25 @@ fun BrowserPage(
                     onFind = { finding = true },
                     onLibrary = onOpenLibrary,
                     onClear = { sheet = Sheet.CLEAR },
+                    onCookies = { sheet = Sheet.COOKIES },
                 )
                 if (finding && tab?.web != null) FindBar(tab.web!!) { finding = false }
                 val progress = tab?.progress ?: 0
                 if (progress in 1..99) LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
                 StoppedBar(tab)
+                if (adding) {
+                    AddSiteStrip(
+                        ready = tab?.web != null,
+                        onAdd = {
+                            val here = tab?.url.orEmpty()
+                            scope.launch {
+                                CookieSites.turn(here, true)
+                                context.makeToast(context.getString(R.string.cookies_site_on, CookieSites.siteOf(here)))
+                                onNavigateBack()
+                            }
+                        },
+                    )
+                }
                 Box(
                     Modifier.fillMaxWidth().weight(1f).onGloballyPositioned {
                         val at = it.boundsInRoot()
@@ -217,6 +240,10 @@ fun BrowserPage(
         Sheet.TABS -> TabsSheet { sheet = null }
         Sheet.SHIELD -> tab?.let { ShieldSheet(it) { sheet = null } }
         Sheet.CLEAR -> ClearDataDialog { sheet = null }
+        Sheet.COOKIES ->
+            tab?.takeIf { it.web != null }?.let {
+                CookiesSheet(it, onAll = { sheet = null; onOpenCookies() }, onDismiss = { sheet = null })
+            }
         null -> Unit
     }
     tab?.let { ShieldQuestions(it) }
@@ -255,6 +282,7 @@ private fun HeaderBar(
     onFind: () -> Unit,
     onLibrary: () -> Unit,
     onClear: () -> Unit,
+    onCookies: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -300,7 +328,7 @@ private fun HeaderBar(
                 Text("${BrowserTabs.all.size}", style = MaterialTheme.typography.labelSmall)
             }
         }
-        BrowserMenu(tab, onFind, onLibrary, onClear)
+        BrowserMenu(tab, onFind, onLibrary, onClear, onCookies)
     }
 }
 
@@ -350,7 +378,7 @@ private fun AddressField(tab: BrowserTab?, modifier: Modifier) {
 }
 
 @Composable
-private fun BrowserMenu(tab: BrowserTab?, onFind: () -> Unit, onLibrary: () -> Unit, onClear: () -> Unit) {
+private fun BrowserMenu(tab: BrowserTab?, onFind: () -> Unit, onLibrary: () -> Unit, onClear: () -> Unit, onCookies: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -404,6 +432,7 @@ private fun BrowserMenu(tab: BrowserTab?, onFind: () -> Unit, onLibrary: () -> U
             item(R.string.browser_library, Icons.Outlined.History, act = onLibrary)
             if (onPage) {
                 item(R.string.browser_find, Icons.Outlined.Search, act = onFind)
+                item(R.string.cookies, Icons.Outlined.Cookie, act = onCookies)
                 item(R.string.browser_desktop, Icons.Outlined.DesktopWindows, on = tab!!.desktop) { tab.asDesktop(!tab.desktop) }
                 OpenLinkMenuItem(here) { open = false }
                 item(R.string.copy_link, Icons.Outlined.Link) {
@@ -562,6 +591,81 @@ internal fun SiteLetter(url: String, size: androidx.compose.ui.unit.Dp) {
         contentAlignment = Alignment.Center,
     ) {
         Text(ShieldRules.site(url).take(1).uppercase(), style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+// -------------------------------------------------------------------- cookies
+
+/** [BrowserPage]'s `forCookies`: to sign in to a site and add it, or to see the cookies of one. */
+const val FOR_NEW = "new"
+const val FOR_SITE = "site"
+
+/** On top of the page while a site is being added, and gone with it. */
+@Composable
+private fun AddSiteStrip(ready: Boolean, onAdd: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                stringResource(if (ready) R.string.cookies_add_hint else R.string.cookies_add_go),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f),
+            )
+            if (ready) Button(onClick = onAdd) { Text(stringResource(R.string.cookies_use)) }
+        }
+    }
+}
+
+/** One site's cookies, on that site. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CookiesSheet(tab: BrowserTab, onAll: () -> Unit, onDismiss: () -> Unit) {
+    val site = CookieSites.siteOf(tab.url)
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val profiles by DatabaseUtil.getCookiesFlow().collectAsState(emptyList())
+    val on = CookieSites.of(profiles, site)?.let(CookieSites::isOn) == true
+    var count by remember(tab.url) { mutableStateOf(CookieSites.count(tab.url)) }
+    SealModalBottomSheet(onDismissRequest = onDismiss) {
+        Text(site, style = MaterialTheme.typography.titleLarge)
+        Text(
+            if (count == 0) stringResource(R.string.cookies_none_here) else pluralStringResource(R.plurals.cookies_here, count, count),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        SwitchLine(R.string.cookies_use, stringResource(R.string.cookies_use_desc), on) { to ->
+            scope.launch { CookieSites.turn(tab.url, to) }
+        }
+        Text(
+            stringResource(R.string.cookies_use_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(vertical = 8.dp),
+        )
+        @Composable
+        fun line(name: Int, icon: androidx.compose.ui.graphics.vector.ImageVector, act: () -> Unit) =
+            Row(
+                Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = act).padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(name), style = MaterialTheme.typography.bodyLarge)
+            }
+        line(R.string.cookies_sign_out, Icons.Outlined.DeleteOutline) {
+            scope.launch {
+                CookieSites.signOut(tab.url)
+                CookieSites.turn(tab.url, false)
+                tab.web?.reload()
+                context.makeToast(context.getString(R.string.cookies_signed_out, site))
+                onDismiss()
+            }
+        }
+        line(R.string.cookies_all, Icons.Outlined.Cookie, onAll)
     }
 }
 

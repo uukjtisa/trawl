@@ -289,7 +289,7 @@ private fun AddList() {
 }
 
 @Composable
-private fun SwitchLine(name: Int, about: String?, on: Boolean, change: (Boolean) -> Unit) =
+internal fun SwitchLine(name: Int, about: String?, on: Boolean, change: (Boolean) -> Unit) =
     Row(
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { change(!on) }.padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
