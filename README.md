@@ -189,6 +189,8 @@ step to the Kotlin function that implements it, so the two cannot quietly drift 
   below with a Download button. **RedDot** is built in: it catches a site's own video while it plays,
   records what can't be caught, trims, and saves sound and pictures. **Peek Shield** keeps the ads out,
   at four levels, for every site or just one. Eight tabs, bookmarks and a history, and no settings.
+- **Sign in once.** For a video that needs an account, sign in to the site in that browser and tap
+  *Use for downloads*. Only the sites you turn on are used, and a site's cookies only go to that site.
 - **Show me the page.** When nothing could read a link, that browser opens it, so you can get past
   whatever is in the way.
 - **Every download shows its steps**: which method it tried, what each one answered, and where it stopped.
