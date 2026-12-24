@@ -19,8 +19,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +52,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,15 +70,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
@@ -100,7 +94,6 @@ import com.junkfood.seal.util.PreferenceUtil.getString
 import com.junkfood.seal.util.PreferenceUtil.updateInt
 import com.junkfood.seal.util.PreferenceUtil.updateString
 import kotlin.math.abs
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** When the popup is due: every second time Trawl is opened, unless it was sent away for a while. */
@@ -125,10 +118,9 @@ internal object PopupTurn {
     fun away(ms: Long) = POPUP_UNTIL.updateString((if (ms == NEVER) NEVER else System.currentTimeMillis() + ms).toString())
 }
 
-private const val STAYS_MS = 10_000f
-
 /**
- * Peek, then RedDot: the maker's own two. It leaves by itself, and never stands in the way.
+ * Peek, then RedDot: the maker's own two. It stays until it is sent away: by its X, by Back, or with a
+ * flick down.
  *
  * The window is the whole phone, so a card that is swiped or sent away goes on to the phone's own edge.
  */
@@ -137,8 +129,6 @@ fun ProductPopup(onDismiss: () -> Unit) {
     val pages = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
     val links = LocalUriHandler.current
-    var left by remember { mutableFloatStateOf(1f) }
-    var held by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
     var going by remember { mutableStateOf(false) }
     // 0 is in its place, 1 is past the bottom edge.
@@ -157,13 +147,6 @@ fun ProductPopup(onDismiss: () -> Unit) {
     LaunchedEffect(Unit) {
         launch { fall.animateTo(0f, spring(0.78f, 170f)) }
         arrive.animateTo(1f, tween(ARRIVES_MS, easing = LinearEasing))
-    }
-    LaunchedEffect(Unit) {
-        while (left > 0f) {
-            delay(50)
-            if (!held && !menu && !pages.isScrollInProgress) left -= 50f / STAYS_MS
-        }
-        leave(0f)
     }
     val whole = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     Dialog(onDismissRequest = { leave(0f) }, properties = whole) { // STANDARD OK: an advert in the products' own looks
@@ -188,17 +171,6 @@ fun ProductPopup(onDismiss: () -> Unit) {
                     drawRect(
                         Brush.radialGradient(listOf(lerp(teal, red, at).copy(alpha = 0.3f * there), Color.Transparent), radius = size.maxDimension * 0.6f)
                     )
-                }
-                .pointerInput(Unit) {
-                    // A finger on it stops the clock, whatever the finger is there for.
-                    awaitEachGesture {
-                        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                        held = true
-                        do {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                        } while (event.changes.any { it.pressed })
-                        held = false
-                    }
                 }
         ) {
             val high = constraints.maxHeight.toFloat().coerceAtLeast(1f)
@@ -242,7 +214,6 @@ fun ProductPopup(onDismiss: () -> Unit) {
                         peek = peek,
                         off = off,
                         clock = { arrive.value * ARRIVES_MS / 1000f },
-                        left = { left },
                         menu = menu && pages.currentPage == page,
                         onMenu = { menu = it },
                         onClose = { leave(0f) },
@@ -305,7 +276,6 @@ private fun Card(
     peek: Boolean,
     off: () -> Float,
     clock: () -> Float,
-    left: () -> Float,
     menu: Boolean,
     onMenu: (Boolean) -> Unit,
     onClose: () -> Unit,
@@ -405,14 +375,8 @@ private fun Card(
             }
             Box(Modifier.align(Alignment.TopEnd).padding(12.dp).size(44.dp).clip(CircleShape).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(40.dp)) {
-                    val line = 3.dp.toPx()
                     drawCircle(Color.Black.copy(alpha = 0.4f))
-                    drawCircle(Color.White.copy(alpha = 0.13f), radius = (size.minDimension - line) / 2, style = Stroke(line))
-                    drawArc(
-                        Color.White, -90f, 360f * left().coerceIn(0f, 1f), false,
-                        topLeft = Offset(line / 2, line / 2), size = Size(size.width - line, size.height - line),
-                        style = Stroke(line, cap = StrokeCap.Round),
-                    )
+                    drawCircle(Color.White.copy(alpha = 0.2f), radius = size.minDimension / 2 - 0.5.dp.toPx(), style = Stroke(1.dp.toPx()))
                 }
                 Icon(Icons.Outlined.Close, stringResource(R.string.close), tint = Color.White, modifier = Modifier.size(18.dp))
             }
